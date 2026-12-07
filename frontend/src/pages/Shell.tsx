@@ -47,12 +47,3 @@ export function Shell({ me, config, path, onLogout, children }: {
     </div>
   );
 }
-
-export function Placeholder({ title }: { title: string }) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      <p className="muted">이 화면은 다음 단계에서 구현됩니다. (1단계: 기반과 계정)</p>
-    </section>
-  );
-}

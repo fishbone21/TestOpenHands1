@@ -54,3 +54,13 @@ export const IconMonitor = ({ size = 40 }: P) => (
     <path d="M8 20h8M12 16v4" />
   </svg>
 );
+export const IconFolder = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </svg>
+);
+export const IconTrash = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+  </svg>
+);

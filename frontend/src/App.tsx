@@ -5,7 +5,12 @@ import { AccountPage } from "./pages/AccountPage";
 import { ForgotPage } from "./pages/ForgotPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SetPasswordPage } from "./pages/SetPasswordPage";
-import { Placeholder, Shell } from "./pages/Shell";
+import { CardDetailPage } from "./pages/CardDetailPage";
+import { CardFormPage } from "./pages/CardFormPage";
+import { CardsPage } from "./pages/CardsPage";
+import { SettingsTabs } from "./pages/SettingsTabs";
+import { Shell } from "./pages/Shell";
+import { TrashPage } from "./pages/TrashPage";
 import { UsersPage } from "./pages/UsersPage";
 import { navigate, usePath } from "./router";
 
@@ -90,11 +95,24 @@ function Inner() {
   };
 
   const isAdmin = me.role === "admin";
+  const cardMatch = path.match(/^\/cards\/(\d+)(\/edit)?$/);
   let page;
   if (path === "/account") page = <AccountPage me={me} onChanged={loadMe} />;
-  else if (path.startsWith("/settings") && isAdmin) page = <UsersPage me={me} onSelfChanged={loadMe} />;
-  else if (path === "/cards/new" && isAdmin) page = <Placeholder title="인사카드 생성" />;
-  else page = <Placeholder title="인사카드 보기" />;
+  else if (path.startsWith("/settings") && isAdmin)
+    page = (
+      <>
+        <SettingsTabs path={path === "/settings/trash" ? path : "/settings/users"} />
+        {path === "/settings/trash" ? <TrashPage /> : <UsersPage me={me} onSelfChanged={loadMe} />}
+      </>
+    );
+  else if (path === "/cards/new" && isAdmin) page = <CardFormPage key="new" />;
+  else if (cardMatch && isAdmin)
+    page = cardMatch[2] ? (
+      <CardFormPage key={`edit-${cardMatch[1]}`} cardId={Number(cardMatch[1])} />
+    ) : (
+      <CardDetailPage key={cardMatch[1]} cardId={Number(cardMatch[1])} />
+    );
+  else page = <CardsPage me={me} />;
 
   return (
     <Shell me={me} config={config} path={path} onLogout={logout}>

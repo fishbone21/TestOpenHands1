@@ -82,3 +82,142 @@ export interface TotpSetup {
   otpauth_uri: string;
   qr_svg: string;
 }
+
+// ---------------- 인사카드(2단계) ----------------
+
+export type CardStatus = "applying" | "on_hold" | "rejected" | "employed" | "left";
+
+export interface Folder {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  card_count: number;
+}
+
+export interface FolderTree {
+  folders: Folder[];
+  total: number;
+  unfiled: number;
+}
+
+export interface CardListItem {
+  id: number;
+  name: string;
+  status: CardStatus;
+  folder_id: number | null;
+  folder: string | null;
+  school: string | null;
+  recent_company: string | null;
+  date: string | null;
+  date_kind: "applied" | "hired";
+}
+
+export interface CardList {
+  items: CardListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface Education {
+  school: string;
+  major: string | null;
+  gpa: string | null;
+  gpa_max: string | null;
+  start_ym: string | null;
+  graduated_ym: string | null;
+}
+
+export interface Activity {
+  kind: "activity" | "training";
+  name: string;
+  start_ym: string | null;
+  end_ym: string | null;
+  description: string | null;
+}
+
+export interface Career {
+  company: string;
+  position: string | null;
+  start_ym: string | null;
+  end_ym: string | null;
+  is_current: boolean;
+  is_parttime: boolean;
+  duties: string | null;
+}
+
+export interface Project {
+  name: string;
+  summary: string | null;
+}
+
+export interface CardInput {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  apply_channel: string | null;
+  applied_on: string | null;
+  folder_id: number | null;
+  gender: "남" | "여" | null;
+  github_url: string | null;
+  gap_override: string | null;
+  educations: Education[];
+  activities: Activity[];
+  careers: Career[];
+  projects: Project[];
+}
+
+export interface Card extends CardInput {
+  id: number;
+  status: CardStatus;
+  allowed_transitions: CardStatus[];
+  folder: string | null;
+  hold_reason: string | null;
+  hold_review_on: string | null;
+  department: string | null;
+  position: string | null;
+  gap: {
+    gaps: { start_ym: string; end_ym: string; months: number }[];
+    unclear: string[];
+    reference_ym: string;
+    override: string | null;
+  };
+  employments: { id: number; hired_on: string; left_on: string | null; exit_reason: string | null; exit_memo: string | null }[];
+  assignments: { department: string; position: string; changed_by: string | null; changed_at: string }[];
+  created_at: string;
+  updated_at: string;
+  status_changed_at: string;
+}
+
+export interface CardEvent {
+  id: number;
+  card_id: number;
+  kind: "user" | "system";
+  occurred_on: string;
+  title: string;
+  content: string | null;
+  data: Record<string, unknown> | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  revisions: { occurred_on: string; title: string; content: string | null; edited_by: string | null; edited_at: string }[];
+}
+
+export interface TrashEvent extends CardEvent {
+  card_name: string;
+}
+
+export interface Evaluations {
+  editable: boolean;
+  years: number[];
+  items: {
+    year: number;
+    grade: "A" | "B" | "C" | "D";
+    comment: string;
+    updated_by: string | null;
+    updated_at: string;
+    revisions: { grade: string; comment: string; edited_by: string | null; edited_at: string }[];
+  }[];
+}

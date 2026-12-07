@@ -9,14 +9,14 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| `backend/` | FastAPI + SQLAlchemy + Alembic. `app/admin`(사용자·세션), `app/auth`(로그인·2단계 인증·초대·재설정), `app/common`(암호화·메일·보안) |
+| `backend/` | FastAPI + SQLAlchemy + Alembic. `app/admin`(사용자·세션), `app/auth`(로그인·2단계 인증·초대·재설정), `app/card`(인사카드·폴더·상태 전환·타임라인·평가), `app/common`(암호화·메일·보안) |
 | `frontend/` | React + TypeScript(Vite). 빌드 결과를 Nginx(HTTPS, /api 프록시)로 제공 |
 | `docker-compose.yml` | db(PostgreSQL 16), backend, web(Nginx), 선택: certbot, mailpit |
 
 ## 진행 상황
 
 - [x] 1단계 기반과 계정 (SEA-6)
-- [ ] 2단계 인사카드 기본
+- [x] 2단계 인사카드 기본 (SEA-8)
 - [ ] 3단계 AI 추출
 - [ ] 4단계 권한, 보관, 감사
 

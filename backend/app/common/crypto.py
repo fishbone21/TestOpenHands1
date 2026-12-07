@@ -14,3 +14,12 @@ def encrypt(value: str) -> str:
 
 def decrypt(token: str) -> str:
     return _fernet().decrypt(token.encode()).decode()
+
+
+def blind_index(value: str) -> str:
+    """암호화한 필드를 같은 값끼리 찾기 위한 HMAC-SHA256 인덱스(원문은 복원할 수 없다)."""
+    import hashlib
+    import hmac
+
+    key = hashlib.sha256(b"blind-index:" + get_settings().encryption_key.encode()).digest()
+    return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()

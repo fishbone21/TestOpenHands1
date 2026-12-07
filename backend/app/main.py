@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.admin.router import router as admin_router
 from app.auth.csrf import CSRFMiddleware
 from app.auth.router import router as auth_router
+from app.card.router import router as card_router
 
 
 def create_app() -> FastAPI:
@@ -10,6 +11,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CSRFMiddleware)
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(card_router)
     return app
 
 
