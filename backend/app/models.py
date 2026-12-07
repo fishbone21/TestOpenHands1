@@ -1,0 +1,3 @@
+"""Alembic이 전체 메타데이터를 찾을 수 있도록 모든 모델을 모아 import한다."""
+from app.admin.models import LoginSession, OneTimeToken, User  # noqa: F401
+from app.db import Base  # noqa: F401

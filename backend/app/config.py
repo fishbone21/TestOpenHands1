@@ -1,0 +1,46 @@
+"""환경 변수 기반 설정. 값은 .env(docker compose)에서 주입된다."""
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "인사카드"
+    app_version: str = "0.1"
+
+    database_url: str = "postgresql+psycopg://insacard:insacard@db:5432/insacard"
+    # Fernet 키(URL-safe base64, 32바이트). OTP 비밀값 등 민감 필드 암호화에 사용
+    encryption_key: str
+    # 외부에서 접속하는 주소. 초대·재설정 메일의 링크에 쓰인다. 예: https://hr.example.com
+    public_base_url: str = "https://localhost"
+
+    # 메일(SMTP). 4단계에서 설정 화면으로 옮겨질 예정
+    smtp_host: str = "localhost"
+    smtp_port: int = 25
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "insacard@localhost"
+    smtp_starttls: bool = False
+    smtp_ssl: bool = False
+
+    # 보안 정책(spec 7·8장)
+    session_idle_minutes: int = 30
+    login_max_failures: int = 5
+    login_lock_minutes: int = 15
+    invite_valid_hours: int = 72
+    reset_valid_hours: int = 24
+    cookie_secure: bool = True
+
+    login_warning: str = (
+        "본 사이트의 모든 정보는 개인정보를 포함한 회사 비밀 정보입니다. "
+        "권한이 없는 사람의 접속을 금지합니다. "
+        "화면 내용을 촬영·복사·외부 공유하지 마십시오."
+    )
+    footer_notice: str = "인사 정보 보안에 유의하십시오. 화면 촬영·외부 공유 금지."
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

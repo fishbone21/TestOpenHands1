@@ -1,0 +1,76 @@
+# 인사카드 v0.1 — docker compose up -d 한 번으로 실행
+# 설정 값은 .env 파일에서 읽는다(.env.example 참고)
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: insacard
+      POSTGRES_USER: insacard
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD를 설정하세요}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./backend/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U insacard -d insacard"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://insacard:${DB_PASSWORD}@db:5432/insacard
+      TEST_DATABASE_URL: postgresql+psycopg://insacard:${DB_PASSWORD}@db:5432/insacard_test
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?.env에 ENCRYPTION_KEY를 설정하세요}
+      PUBLIC_BASE_URL: https://${DOMAIN:-localhost}${HTTPS_PORT:+:${HTTPS_PORT}}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-insacard@localhost}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      SMTP_SSL: ${SMTP_SSL:-false}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      # 기본 80/443. 다른 포트로 열려면 .env의 HTTP_PORT/HTTPS_PORT 참고
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SERVER_NAME: ${DOMAIN:-localhost}
+      SSL_CERT: ${SSL_CERT:-/etc/nginx/certs/selfsigned.crt}
+      SSL_KEY: ${SSL_KEY:-/etc/nginx/certs/selfsigned.key}
+    volumes:
+      - certs:/etc/nginx/certs
+      - ./letsencrypt:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot
+
+  # Let's Encrypt 인증서 발급용(도메인이 있을 때만). install.txt 5번 참고
+  certbot:
+    image: certbot/certbot:v3.1.0
+    profiles: ["letsencrypt"]
+    volumes:
+      - ./letsencrypt:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+
+  # 테스트용 메일 수신함(실제 SMTP가 없을 때). 웹 화면: http://서버주소:8025
+  mailpit:
+    image: axllent/mailpit:v1.21
+    profiles: ["mailtest"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  db_data:
+  certs:
+  certbot_www:

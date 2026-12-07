@@ -1,0 +1,118 @@
+인사카드 v0.1 설치 안내 (초안 — 1단계: 기반과 계정)
+================================================================
+
+대상: 새 Ubuntu 서버(24.04 LTS 기준). 아래 명령은 sudo 권한이 있는 계정에서 실행합니다.
+결과: https://<도메인 또는 서버 IP> 로 접속해 관리자 로그인까지 가능합니다.
+
+
+1. Docker와 docker compose 설치
+----------------------------------------------------------------
+  sudo apt-get update
+  sudo apt-get install -y ca-certificates curl git openssl
+  sudo install -m 0755 -d /etc/apt/keyrings
+  sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+    https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+    | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+  sudo apt-get update
+  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  sudo usermod -aG docker $USER      # 적용하려면 로그아웃 후 다시 로그인
+
+  확인: docker compose version
+
+
+2. 소스 내려받기와 .env 작성
+----------------------------------------------------------------
+  git clone https://github.com/fishbone21/TestOpenHands1.git insacard
+  cd insacard
+  cp .env.example .env
+
+  아래 두 값을 생성해 .env 에 붙여 넣습니다.
+    DB 비밀번호:  openssl rand -hex 24
+    암호화 키:    openssl rand -base64 32 | tr '+/' '-_'
+
+  .env 에서 반드시 채울 항목
+    DOMAIN          접속 주소(예: hr.example.com, 사내망이면 서버 IP 또는 사내 호스트명)
+    DB_PASSWORD     위에서 만든 DB 비밀번호
+    ENCRYPTION_KEY  위에서 만든 암호화 키. 한 번 정하면 바꾸지 말고 따로 안전하게 보관하세요.
+                    잃어버리면 2단계 인증 정보를 복호화할 수 없습니다.
+    SMTP_*          초대·비밀번호 재설정 메일을 보낼 메일 서버
+                    (예: 회사 메일, Gmail 앱 비밀번호, AWS SES 등. 포트 587이면 SMTP_STARTTLS=true)
+
+  파일 권한:  chmod 600 .env
+
+
+3. 실행
+----------------------------------------------------------------
+  docker compose up -d --build
+
+  처음 실행 시 이미지를 만드느라 몇 분 걸립니다. DB 테이블은 backend 시작 때 자동으로 만들어집니다.
+  상태 확인:  docker compose ps        (db, backend, web 이 Up 이면 정상)
+  로그 확인:  docker compose logs -f backend
+
+  실제 SMTP 없이 먼저 시험해 보려면 .env 의 SMTP_HOST 를 비워 두고 테스트 메일함을 함께 띄웁니다.
+    docker compose --profile mailtest up -d --build
+    메일 확인: 서버에서 http://127.0.0.1:8025 (외부에 열리지 않음. 원격이면 ssh -L 8025:127.0.0.1:8025 서버)
+
+
+4. 최초 관리자 생성
+----------------------------------------------------------------
+  docker compose exec backend python -m app.cli create_admin --email ceo@example.com --name 홍길동
+
+  비밀번호를 두 번 입력합니다(10자 이상, 영문·숫자·특수문자 포함).
+  첫 로그인 때 OTP 앱(Google Authenticator 등) 등록 화면이 나오며, 관리자는 2단계 인증이 필수입니다.
+  나머지 관리자와 사용자는 로그인 후 [설정 > 사용자]에서 이메일로 초대합니다.
+
+
+5. HTTPS 인증서
+----------------------------------------------------------------
+  HTTP(80)로 접속하면 자동으로 HTTPS(443)로 넘어갑니다. 방화벽에서 80, 443 포트를 엽니다.
+    sudo ufw allow 80,443/tcp
+
+  A. 사내망 전용(도메인 없음) — 기본값
+     아무것도 하지 않아도 web 컨테이너가 처음 시작할 때 자체 서명 인증서를 만듭니다.
+     브라우저에 "안전하지 않음" 경고가 뜨면 [고급 > 계속]으로 접속하거나,
+     아래 파일을 사내 PC의 "신뢰할 수 있는 루트 인증 기관"에 등록하면 경고가 사라집니다.
+       docker compose cp web:/etc/nginx/certs/selfsigned.crt ./insacard.crt
+
+  B. 도메인이 있을 때 — Let's Encrypt
+     (1) DNS에서 도메인이 이 서버 IP를 가리키는지 확인하고, 먼저 A 방식으로 실행해 둡니다.
+     (2) 인증서 발급(이메일은 만료 알림 수신용):
+         docker compose --profile letsencrypt run --rm certbot certonly --webroot -w /var/www/certbot \
+           -d <도메인> --email <관리자 이메일> --agree-tos --no-eff-email
+     (3) .env 에 아래 두 줄을 추가하고 web 을 다시 시작합니다.
+         SSL_CERT=/etc/letsencrypt/live/<도메인>/fullchain.pem
+         SSL_KEY=/etc/letsencrypt/live/<도메인>/privkey.pem
+         docker compose up -d web
+     (4) 자동 갱신(매일 새벽 3시): crontab -e 에 추가
+         0 3 * * * cd /home/<계정>/insacard && docker compose --profile letsencrypt run --rm certbot renew -q && docker compose exec web nginx -s reload
+
+
+6. 백업 위치 확인과 복원 방법
+----------------------------------------------------------------
+  ※ 매일 자동 백업은 4단계에서 구현됩니다. 그 전까지는 아래처럼 수동으로 백업하세요.
+  DB 데이터는 docker 볼륨(insacard_db_data)에 저장됩니다.  확인: docker volume ls
+
+  수동 백업:
+    mkdir -p ~/insacard-backup
+    docker compose exec -T db pg_dump -U insacard -Fc insacard > ~/insacard-backup/insacard-$(date +%F).dump
+    cp .env ~/insacard-backup/env-$(date +%F)       # 암호화 키 포함. 안전한 곳에 보관
+
+  복원:
+    docker compose stop backend
+    docker compose exec -T db pg_restore -U insacard -d insacard --clean --if-exists < ~/insacard-backup/insacard-YYYY-MM-DD.dump
+    docker compose start backend
+
+
+7. 버전 업데이트 방법
+----------------------------------------------------------------
+  (먼저 6번 방법으로 백업)
+  git pull
+  docker compose up -d --build
+  DB 구조 변경은 backend 가 시작할 때 자동 적용됩니다(alembic upgrade head).
+
+
+부록. 자동 테스트 실행
+----------------------------------------------------------------
+  docker compose run --rm backend pytest       # 백엔드(테스트 전용 DB insacard_test 사용)
+  프론트엔드 테스트는 이미지 빌드(docker compose build web) 때 자동으로 실행됩니다.
