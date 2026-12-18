@@ -3,6 +3,7 @@ import { navigate } from "../router";
 export const SETTINGS_TABS = [
   { path: "/settings/users", label: "관리자 계정" },
   { path: "/settings/departments", label: "부서 목록" },
+  { path: "/settings/raise-guidelines", label: "권장 인상률" },
   { path: "/settings/trash", label: "휴지통" },
 ];
 

@@ -1,4 +1,4 @@
-import { CardStatus, DocType, EmploymentType } from "../api";
+import { BonusType, CardStatus, DocType, EmploymentType, SalaryType } from "../api";
 
 export const STATUS_LABEL: Record<CardStatus, string> = {
   employed: "재직",
@@ -65,4 +65,43 @@ export function missingForTransition(
       ? [["재입사일", blank(v.hired_on)], ["부서", blank(v.department)], ["보직", blank(v.position)]]
       : [["퇴사일", blank(v.left_on)], ["퇴사 사유", blank(v.exit_reason)]];
   return need.filter(([, miss]) => miss).map(([label]) => label);
+}
+
+export const SALARY_TYPE_LABEL: Record<SalaryType, string> = {
+  initial: "입사 시 최초 연봉",
+  regular: "정기 인상",
+  promotion: "승진",
+  special: "특별 조정",
+  decrease: "감액",
+  other: "기타",
+};
+
+export const BONUS_TYPE_LABEL: Record<BonusType, string> = {
+  performance: "성과급",
+  holiday: "명절",
+  special: "특별",
+  other: "기타",
+};
+
+/** 원 단위 금액: 54000000 → "54,000,000원" */
+export function won(n: number | null | undefined): string {
+  return n === null || n === undefined ? "-" : `${n.toLocaleString("ko-KR")}원`;
+}
+
+/** 인상률 표시: 8 → "+8.00%", -10 → "-10.00%" */
+export function pct(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "-";
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+/** 권장 대비: 1 → "권장 대비 +1.00%p" */
+export function diffPp(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "";
+  return `권장 대비 ${n > 0 ? "+" : ""}${n.toFixed(2)}%p`;
+}
+
+/** 화면 계산용 인상률(서버와 같은 규칙: 소수 둘째 자리 반올림) */
+export function raiseRate(before: number | null, after: number | null): number | null {
+  if (!before || after === null) return null;
+  return Math.round(((after - before) / before) * 100 * 100) / 100;
 }

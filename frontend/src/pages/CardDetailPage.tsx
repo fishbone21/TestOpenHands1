@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { api, ApiError, Card, Department } from "../api";
+import { CompensationPanel, evalYears } from "../cards/CompensationPanel";
 import { EvaluationsPanel } from "../cards/EvaluationsPanel";
 import { FilesPanel } from "../cards/FilesPanel";
 import { EMPLOYMENT_TYPE_LABEL, EXIT_REASON_LABEL, fmtDateTime, STATUS_LABEL, todayStr, ymRange } from "../cards/labels";
@@ -113,6 +114,9 @@ export function CardDetailPage({ cardId }: { cardId: number }) {
 
       <h3>연도별 평가</h3>
       <EvaluationsPanel cardId={card.id} reloadKey={reloadKey} onChanged={refresh} />
+
+      <h3>연봉·보너스</h3>
+      <CompensationPanel cardId={card.id} years={evalYears(card.employments)} reloadKey={reloadKey} onChanged={refresh} />
 
       <h3>입사 서류 <span className="muted small">(이력서·자기소개서·포트폴리오·면접평가)</span></h3>
       <FilesPanel cardId={card.id} category="onboarding" employments={card.employments} onChanged={refresh} />

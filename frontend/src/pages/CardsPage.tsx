@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, CardList, CardStatus } from "../api";
-import { STATUS_LABEL, STATUS_ORDER } from "../cards/labels";
+import { STATUS_LABEL, STATUS_ORDER, won } from "../cards/labels";
 import { useDepartments } from "../cards/useDepartments";
 import { navigate } from "../router";
 
-type Sort = "name" | "employee_no" | "status" | "department" | "position" | "hired_on" | "latest_grade";
+type Sort = "name" | "employee_no" | "status" | "department" | "position" | "hired_on" | "latest_grade" | "salary";
 
 const COLUMNS: { key: Sort; label: string }[] = [
   { key: "name", label: "이름" },
@@ -26,6 +26,8 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
   const [sort, setSort] = useState<Sort>("name");
   const [order, setOrder] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  // 연봉 열은 기본으로 숨긴다. 켤 때마다 서버가 감사 로그에 남긴다(spec 7장)
+  const [showSalary, setShowSalary] = useState(false);
   const [list, setList] = useState<CardList | null>(null);
   const [error, setError] = useState("");
 
@@ -35,12 +37,16 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
     return () => window.clearTimeout(t);
   }, [q]);
   useEffect(() => setPage(1), [debouncedQ, status, dept, sort, order]);
+  useEffect(() => {
+    if (!showSalary && sort === "salary") setSort("name");
+  }, [showSalary, sort]);
 
   useEffect(() => {
     const p = new URLSearchParams({ sort, order, page: String(page) });
     if (debouncedQ.trim()) p.set("q", debouncedQ.trim());
     if (status) p.set("status", status);
     if (dept) p.set("department", dept);
+    if (showSalary) p.set("show_salary", "true");
     let alive = true;
     api<CardList>("GET", `/api/cards?${p}`)
       .then((r) => alive && setList(r))
@@ -48,7 +54,8 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [debouncedQ, status, dept, sort, order, page]);
+  }, [debouncedQ, status, dept, sort, order, page, showSalary]);
+  const columns = showSalary ? [...COLUMNS, { key: "salary" as Sort, label: "현재 연봉" }] : COLUMNS;
 
   const clickSort = (key: Sort) => {
     if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
@@ -81,6 +88,9 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
           <option value="">전체 부서</option>
           {departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
         </select>
+        <label className="check">
+          <input type="checkbox" checked={showSalary} onChange={(e) => setShowSalary(e.target.checked)} /> 연봉 표시
+        </label>
       </div>
       {aside}
       {error && <p className="error" role="alert">{error}</p>}
@@ -88,7 +98,7 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
       <table className="table clickable">
         <thead>
           <tr>
-            {COLUMNS.map((c) => (
+            {columns.map((c) => (
               <th key={c.key} aria-sort={sort === c.key ? (order === "asc" ? "ascending" : "descending") : "none"}>
                 <button className="th-sort" onClick={() => clickSort(c.key)}>
                   {c.label} {sort === c.key ? (order === "asc" ? "▲" : "▼") : ""}
@@ -107,10 +117,11 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
               <td>{c.position}</td>
               <td>{c.hired_on ?? ""}</td>
               <td>{c.latest_grade ? `${c.latest_grade} (${c.latest_grade_year})` : ""}</td>
+              {showSalary && <td className="num">{c.salary === null ? "" : won(c.salary)}</td>}
             </tr>
           ))}
           {list && list.items.length === 0 && (
-            <tr><td colSpan={COLUMNS.length} className="muted empty">표시할 직원이 없습니다.</td></tr>
+            <tr><td colSpan={columns.length} className="muted empty">표시할 직원이 없습니다.</td></tr>
           )}
         </tbody>
       </table>

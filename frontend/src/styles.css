@@ -159,3 +159,12 @@ ol.events { list-style: none; padding: 0; margin: 10px 0; border-left: 2px solid
 .eval-files h4, .eval-final h4 { margin: 4px 0 6px; font-size: 13px; }
 .eval-files > div { margin-bottom: 12px; }
 .grade { font-weight: 700; font-size: 15px; }
+
+/* 연봉·보너스 */
+.table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.money { display: inline-flex; align-items: center; gap: 4px; }
+.money input { width: 150px; text-align: right; font-variant-numeric: tabular-nums; }
+.inline-box { border: 1px solid var(--line); background: #fafafa; padding: 6px 12px; margin: 6px 0 10px; }
+.compensation h4 { margin: 14px 0 4px; font-size: 13px; }
+.narrow-table { width: auto; margin-top: 8px; }
+.rate-input { width: 80px; text-align: right; }

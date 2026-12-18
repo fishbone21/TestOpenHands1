@@ -5,6 +5,7 @@
 - 연월 값은 "YYYY-MM" 문자열로 저장한다.
 """
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -255,6 +257,125 @@ class CardEvaluationRevision(Base):
     evaluation_id: Mapped[int] = mapped_column(ForeignKey("card_evaluations.id", ondelete="CASCADE"), index=True)
     grade: Mapped[str] = mapped_column(String(1))
     comment_enc: Mapped[str] = mapped_column(Text)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+SALARY_TYPES = {
+    "initial": "입사 시 최초 연봉",
+    "regular": "정기 인상",
+    "promotion": "승진",
+    "special": "특별 조정",
+    "decrease": "감액",
+    "other": "기타",
+}
+BONUS_TYPES = {"performance": "성과급", "holiday": "명절", "special": "특별", "other": "기타"}
+
+
+class SalaryChange(Base):
+    """연봉 변경 기록(spec 5장). 금액·메모는 암호화해 저장한다. 삭제는 휴지통(deleted_at)."""
+
+    __tablename__ = "salary_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    effective_on: Mapped[date] = mapped_column(Date)
+    change_type: Mapped[str] = mapped_column(String(15))
+    before_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_enc: Mapped[str] = mapped_column(Text)
+    eval_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memo_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deleted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    revisions: Mapped[list["SalaryChangeRevision"]] = relationship(
+        cascade="all, delete-orphan", order_by="SalaryChangeRevision.id.desc()", passive_deletes=True
+    )
+
+
+class SalaryChangeRevision(Base):
+    """연봉 기록을 고치기 전 값."""
+
+    __tablename__ = "salary_change_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    salary_change_id: Mapped[int] = mapped_column(ForeignKey("salary_changes.id", ondelete="CASCADE"), index=True)
+    effective_on: Mapped[date] = mapped_column(Date)
+    change_type: Mapped[str] = mapped_column(String(15))
+    before_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_enc: Mapped[str] = mapped_column(Text)
+    eval_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memo_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Bonus(Base):
+    """보너스 지급 기록(spec 5장). 금액·메모는 암호화해 저장한다."""
+
+    __tablename__ = "bonuses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(15))
+    amount_enc: Mapped[str] = mapped_column(Text)
+    eval_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memo_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deleted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    revisions: Mapped[list["BonusRevision"]] = relationship(
+        cascade="all, delete-orphan", order_by="BonusRevision.id.desc()", passive_deletes=True
+    )
+
+
+class BonusRevision(Base):
+    __tablename__ = "bonus_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bonus_id: Mapped[int] = mapped_column(ForeignKey("bonuses.id", ondelete="CASCADE"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(15))
+    amount_enc: Mapped[str] = mapped_column(Text)
+    eval_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memo_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RaiseGuideline(Base):
+    """설정 > 등급별 권장 인상률(평가 연도별). 참고 표시에만 쓰고 금액을 자동으로 채우지 않는다."""
+
+    __tablename__ = "raise_guidelines"
+    __table_args__ = (UniqueConstraint("year", "grade", name="uq_raise_guidelines_year_grade"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, index=True)
+    grade: Mapped[str] = mapped_column(String(1))
+    rate: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RaiseGuidelineRevision(Base):
+    """권장 인상률 변경 이력(이전 값·이후 값·수정자·일시)."""
+
+    __tablename__ = "raise_guideline_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, index=True)
+    grade: Mapped[str] = mapped_column(String(1))
+    old_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    new_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
     edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

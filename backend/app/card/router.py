@@ -228,15 +228,23 @@ def list_cards(
     }
     if grade_col is not None:
         sort_map["latest_grade"] = grade_col[0]
-    salary_sort = list_extras.get("salary_sort")
-    if salary_sort is not None and show_salary:
-        sort_map["salary"] = salary_sort()  # type: ignore[operator]
     sort_col = sort_map.get(sort, Card.name)
     primary = sort_col.asc().nulls_last() if order == "asc" else sort_col.desc().nulls_last()
-    stmt = stmt.order_by(primary, Card.name.asc(), Card.id.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+    stmt = stmt.order_by(primary, Card.name.asc(), Card.id.desc())
+    salary_map = list_extras.get("salary_map")
+    if sort == "salary" and show_salary and salary_map is not None:
+        # 연봉은 암호화되어 DB에서 정렬할 수 없다. 100명 규모라 전체를 복호화해 정렬한 뒤 자른다
+        rows = db.execute(stmt).all()
+        sal = salary_map(db, [r[0].id for r in rows])  # type: ignore[operator]
+        known = [r for r in rows if sal.get(r[0].id) is not None]
+        unknown = [r for r in rows if sal.get(r[0].id) is None]
+        known.sort(key=lambda r: sal[r[0].id], reverse=(order == "desc"))
+        page_rows = (known + unknown)[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+    else:
+        page_rows = db.execute(stmt.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)).all()
 
     items = []
-    for row in db.execute(stmt).all():
+    for row in page_rows:
         card = row[0]
         items.append(
             S.CardListItem(

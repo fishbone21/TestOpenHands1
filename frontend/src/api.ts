@@ -255,3 +255,87 @@ export interface Evaluations {
   years: number[];
   items: Evaluation[];
 }
+
+// ---------------- 연봉·보너스(C단계) ----------------
+
+export type SalaryType = "initial" | "regular" | "promotion" | "special" | "decrease" | "other";
+export type BonusType = "performance" | "holiday" | "special" | "other";
+
+export interface SalaryInput {
+  effective_on: string;
+  change_type: SalaryType;
+  before: number | null;
+  after: number;
+  eval_year: number | null;
+  memo: string | null;
+}
+
+export interface Salary extends SalaryInput {
+  id: number;
+  raise_rate: number | null;
+  eval_grade: Grade | null;
+  guideline_rate: number | null;
+  guideline_year: number | null;
+  guideline_amount: number | null;
+  diff_pp: number | null;
+  scheduled: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string | null;
+  deleted_at: string | null;
+  revisions: (SalaryInput & { edited_by: string | null; edited_at: string })[];
+}
+
+export interface BonusInput {
+  paid_on: string;
+  kind: BonusType;
+  amount: number;
+  eval_year: number | null;
+  memo: string | null;
+}
+
+export interface Bonus extends BonusInput {
+  id: number;
+  eval_grade: Grade | null;
+  created_by: string | null;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string | null;
+  deleted_at: string | null;
+  revisions: (BonusInput & { edited_by: string | null; edited_at: string })[];
+}
+
+export interface Compensation {
+  current_salary: number | null;
+  current_since: string | null;
+  scheduled: Salary | null;
+  salary_changes: Salary[];
+  bonuses: Bonus[];
+  bonus_by_year: { year: number; total: number; year_end_salary: number | null; ratio: number | null }[];
+  deleted_salary_changes: Salary[];
+  deleted_bonuses: Bonus[];
+}
+
+export interface RaiseGuide {
+  eval_year: number;
+  grade: Grade | null;
+  rate: number | null;
+  table_year: number | null;
+}
+
+export interface Guidelines {
+  years: { year: number; rates: Record<Grade, number | null> }[];
+  revisions: { year: number; grade: Grade; old_rate: number | null; new_rate: number | null; edited_by: string | null; edited_at: string }[];
+}
+
+export interface TrashCompItem {
+  kind: "salary" | "bonus";
+  id: number;
+  card_id: number;
+  card_name: string;
+  date: string;
+  label: string;
+  deleted_at: string;
+  deleted_by: string | null;
+}

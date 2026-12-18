@@ -9,6 +9,7 @@ import { CardDetailPage } from "./pages/CardDetailPage";
 import { CardFormPage } from "./pages/CardFormPage";
 import { CardsPage } from "./pages/CardsPage";
 import { DepartmentsPage } from "./pages/DepartmentsPage";
+import { GuidelinesPage } from "./pages/GuidelinesPage";
 import { SettingsTabs } from "./pages/SettingsTabs";
 import { Shell } from "./pages/Shell";
 import { TrashPage } from "./pages/TrashPage";
@@ -101,6 +102,7 @@ function Inner() {
   else if (path.startsWith("/settings")) {
     const settings: Record<string, React.ReactNode> = {
       "/settings/departments": <DepartmentsPage />,
+      "/settings/raise-guidelines": <GuidelinesPage />,
       "/settings/trash": <TrashPage />,
     };
     const tab = settings[path] ? path : "/settings/users";
