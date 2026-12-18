@@ -42,6 +42,27 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   return data as T;
 }
 
+/** 파일 업로드(multipart). fields는 함께 보낼 폼 값 */
+export async function upload<T = unknown>(path: string, file: File, fields: Record<string, string>): Promise<T> {
+  await ensureCsrf();
+  const fd = new FormData();
+  fd.append("file", file);
+  Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+  const res = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "X-CSRF-Token": csrfToken() },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && onUnauthorized) onUnauthorized();
+    if (res.status === 413) throw new ApiError(413, "파일이 너무 큽니다.");
+    throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : "파일을 올리지 못했습니다.");
+  }
+  return data as T;
+}
+
 export interface PublicConfig {
   app_name: string;
   app_version: string;
@@ -54,7 +75,7 @@ export interface Me {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "user";
+  role: "admin";
   totp_enabled: boolean;
   last_login_at: string | null;
 }
@@ -63,7 +84,7 @@ export interface UserRow {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "user";
+  role: "admin" | "user"; // "user"는 v0.1에서 남은 비활성 계정
   status: "invited" | "active" | "disabled";
   totp_enabled: boolean;
   locked: boolean;
@@ -83,33 +104,31 @@ export interface TotpSetup {
   qr_svg: string;
 }
 
-// ---------------- 인사카드(2단계) ----------------
+// ---------------- 인사카드(v0.2 내부 직원) ----------------
 
-export type CardStatus = "applying" | "on_hold" | "rejected" | "employed" | "left";
+export type CardStatus = "employed" | "left";
+export type EmploymentType = "regular" | "contract" | "other";
+export type DocType = "resume" | "cover_letter" | "portfolio" | "interview" | "other";
 
-export interface Folder {
+export interface Department {
   id: number;
   name: string;
-  parent_id: number | null;
+  active: boolean;
+  sort: number;
   card_count: number;
-}
-
-export interface FolderTree {
-  folders: Folder[];
-  total: number;
-  unfiled: number;
 }
 
 export interface CardListItem {
   id: number;
   name: string;
+  employee_no: string | null;
   status: CardStatus;
-  folder_id: number | null;
-  folder: string | null;
-  school: string | null;
-  recent_company: string | null;
-  date: string | null;
-  date_kind: "applied" | "hired";
+  department: string;
+  position: string;
+  hired_on: string | null;
+  latest_grade: string | null;
+  latest_grade_year: number | null;
+  salary: number | null;
 }
 
 export interface CardList {
@@ -122,18 +141,7 @@ export interface CardList {
 export interface Education {
   school: string;
   major: string | null;
-  gpa: string | null;
-  gpa_max: string | null;
-  start_ym: string | null;
   graduated_ym: string | null;
-}
-
-export interface Activity {
-  kind: "activity" | "training";
-  name: string;
-  start_ym: string | null;
-  end_ym: string | null;
-  description: string | null;
 }
 
 export interface Career {
@@ -141,52 +149,60 @@ export interface Career {
   position: string | null;
   start_ym: string | null;
   end_ym: string | null;
-  is_current: boolean;
-  is_parttime: boolean;
-  duties: string | null;
-}
-
-export interface Project {
-  name: string;
-  summary: string | null;
 }
 
 export interface CardInput {
   name: string;
+  employee_no: string | null;
   email: string | null;
   phone: string | null;
-  apply_channel: string | null;
-  applied_on: string | null;
-  folder_id: number | null;
   gender: "남" | "여" | null;
-  github_url: string | null;
-  gap_override: string | null;
+  employment_type: EmploymentType;
+  memo: string | null;
   educations: Education[];
-  activities: Activity[];
   careers: Career[];
-  projects: Project[];
+}
+
+export interface CardCreateInput extends CardInput {
+  hired_on: string;
+  department: string;
+  position: string;
+}
+
+export interface Employment {
+  id: number;
+  hired_on: string;
+  left_on: string | null;
+  exit_reason: string | null;
+  exit_memo: string | null;
 }
 
 export interface Card extends CardInput {
   id: number;
   status: CardStatus;
   allowed_transitions: CardStatus[];
-  folder: string | null;
-  hold_reason: string | null;
-  hold_review_on: string | null;
-  department: string | null;
-  position: string | null;
-  gap: {
-    gaps: { start_ym: string; end_ym: string; months: number }[];
-    unclear: string[];
-    reference_ym: string;
-    override: string | null;
-  };
-  employments: { id: number; hired_on: string; left_on: string | null; exit_reason: string | null; exit_memo: string | null }[];
-  assignments: { department: string; position: string; changed_by: string | null; changed_at: string }[];
+  department: string;
+  position: string;
+  employments: Employment[];
+  assignments: { effective_on: string; department: string; position: string; changed_by: string | null; changed_at: string }[];
+  deletable: boolean;
+  delete_blocked_reason: string | null;
   created_at: string;
   updated_at: string;
   status_changed_at: string;
+}
+
+export interface CardFile {
+  id: number;
+  category: "onboarding" | "attachment" | string;
+  doc_type: DocType | null;
+  employment_id: number | null;
+  original_name: string;
+  content_type: string;
+  size: number;
+  previewable: boolean;
+  uploaded_by: string | null;
+  uploaded_at: string;
 }
 
 export interface CardEvent {
@@ -207,17 +223,4 @@ export interface CardEvent {
 
 export interface TrashEvent extends CardEvent {
   card_name: string;
-}
-
-export interface Evaluations {
-  editable: boolean;
-  years: number[];
-  items: {
-    year: number;
-    grade: "A" | "B" | "C" | "D";
-    comment: string;
-    updated_by: string | null;
-    updated_at: string;
-    revisions: { grade: string; comment: string; edited_by: string | null; edited_at: string }[];
-  }[];
 }

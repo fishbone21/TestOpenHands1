@@ -1,61 +1,63 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { Activity, api, ApiError, Card, CardInput, Career, Education, FolderTree, Project } from "../api";
-import { folderOptions } from "../cards/labels";
+import { api, ApiError, Card, CardCreateInput, CardInput, Career, DocType, Education, upload } from "../api";
+import { DropZone } from "../cards/FilesPanel";
+import { DOC_TYPE_LABEL, EMPLOYMENT_TYPE_LABEL, fmtSize, todayStr } from "../cards/labels";
+import { departmentOptions, useDepartments } from "../cards/useDepartments";
 import { navigate } from "../router";
 
-const EMPTY: CardInput = {
+const EMPTY: CardCreateInput = {
   name: "",
+  employee_no: null,
   email: null,
   phone: null,
-  apply_channel: null,
-  applied_on: null,
-  folder_id: null,
   gender: null,
-  github_url: null,
-  gap_override: null,
+  employment_type: "regular",
+  memo: null,
   educations: [],
-  activities: [],
   careers: [],
-  projects: [],
+  hired_on: todayStr(),
+  department: "",
+  position: "",
 };
 
-const newEdu = (): Education => ({ school: "", major: null, gpa: null, gpa_max: null, start_ym: null, graduated_ym: null });
-const newAct = (): Activity => ({ kind: "training", name: "", start_ym: null, end_ym: null, description: null });
-const newCareer = (): Career => ({ company: "", position: null, start_ym: null, end_ym: null, is_current: false, is_parttime: false, duties: null });
-const newProject = (): Project => ({ name: "", summary: null });
+const newEdu = (): Education => ({ school: "", major: null, graduated_ym: null });
+const newCareer = (): Career => ({ company: "", position: null, start_ym: null, end_ym: null });
 
 function toInput(c: Card): CardInput {
-  const { name, email, phone, apply_channel, applied_on, folder_id, gender, github_url, gap_override, educations, activities, careers, projects } = c;
-  return { name, email, phone, apply_channel, applied_on, folder_id, gender, github_url, gap_override, educations, activities, careers, projects };
+  const { name, employee_no, email, phone, gender, employment_type, memo, educations, careers } = c;
+  return { name, employee_no, email, phone, gender, employment_type, memo, educations, careers };
 }
 
 /** 빈 문자열은 null로 보낸다 */
 const v = (s: string) => (s === "" ? null : s);
 
+type Pending = { file: File; doc_type: DocType };
+
 /**
- * 인사카드 수동 생성·수정 화면.
- * 3단계에서 파일 업로드와 AI 검토 화면이 이 앞에 붙는다. 수집 금지 항목(사진·생년월일 등)은 입력란이 없다.
+ * 직원 등록·기본 정보 수정.
+ * 등록 시 입사일·부서·보직이 필수이며 카드는 재직 상태로 만들어진다. 이력서 등 입사 서류를 끌어다 놓아 함께 첨부한다.
+ * 수집 금지 항목(주민등록번호·사진 등)은 입력란이 없다.
  */
 export function CardFormPage({ cardId }: { cardId?: number }) {
-  const [form, setForm] = useState<CardInput>(EMPTY);
-  const [tree, setTree] = useState<FolderTree | null>(null);
+  const [form, setForm] = useState<CardCreateInput>(EMPTY);
+  const departments = useDepartments();
+  const [pending, setPending] = useState<Pending[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(!cardId);
 
   useEffect(() => {
-    api<FolderTree>("GET", "/api/folders").then(setTree).catch(() => undefined);
     if (cardId)
       api<Card>("GET", `/api/cards/${cardId}`)
         .then((c) => {
-          setForm(toInput(c));
+          setForm({ ...EMPTY, ...toInput(c) });
           setLoaded(true);
         })
         .catch(() => setError("카드를 불러오지 못했습니다."));
   }, [cardId]);
 
-  const set = <K extends keyof CardInput>(k: K, val: CardInput[K]) => setForm((f) => ({ ...f, [k]: val }));
-  function listOps<T>(k: "educations" | "activities" | "careers" | "projects", make: () => T) {
+  const set = <K extends keyof CardCreateInput>(k: K, val: CardCreateInput[K]) => setForm((f) => ({ ...f, [k]: val }));
+  function listOps<T>(k: "educations" | "careers", make: () => T) {
     const items = form[k] as unknown as T[];
     return {
       items,
@@ -65,18 +67,30 @@ export function CardFormPage({ cardId }: { cardId?: number }) {
     };
   }
   const edu = listOps<Education>("educations", newEdu);
-  const act = listOps<Activity>("activities", newAct);
   const car = listOps<Career>("careers", newCareer);
-  const prj = listOps<Project>("projects", newProject);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const saved = cardId
-        ? await api<Card>("PUT", `/api/cards/${cardId}`, form)
-        : await api<Card>("POST", "/api/cards", form);
+      if (cardId) {
+        const { hired_on: _h, department: _d, position: _p, ...base } = form;
+        void _h; void _d; void _p;
+        await api<Card>("PUT", `/api/cards/${cardId}`, base);
+        navigate(`/cards/${cardId}`);
+        return;
+      }
+      const saved = await api<Card>("POST", "/api/cards", form);
+      const fails: string[] = [];
+      for (const p of pending) {
+        try {
+          await upload(`/api/cards/${saved.id}/files`, p.file, { category: "onboarding", doc_type: p.doc_type });
+        } catch (err) {
+          fails.push(`${p.file.name}: ${err instanceof ApiError ? err.message : "올리지 못했습니다."}`);
+        }
+      }
+      if (fails.length) window.alert(`직원은 등록했지만 일부 파일을 올리지 못했습니다.\n${fails.join("\n")}`);
       navigate(`/cards/${saved.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "저장하지 못했습니다.");
@@ -89,106 +103,100 @@ export function CardFormPage({ cardId }: { cardId?: number }) {
 
   return (
     <section className="card-form">
-      <h2>{cardId ? "인사카드 수정" : "인사카드 생성"}</h2>
-      {!cardId && <p className="muted small">파일 업로드와 AI 자동 입력은 다음 단계에서 제공됩니다. 지금은 직접 입력해 저장합니다. 새 카드는 '지원중' 상태로 만들어집니다.</p>}
+      <h2>{cardId ? "기본 정보 수정" : "직원 등록"}</h2>
+      {!cardId && <p className="muted small">채용이 끝난 직원만 등록합니다. 카드는 '재직' 상태로 만들어집니다.</p>}
       <form onSubmit={submit}>
         <fieldset>
           <legend>기본 정보</legend>
           <div className="grid">
             <Field label="이름 *"><input value={form.name} onChange={(e) => set("name", e.target.value)} required maxLength={100} /></Field>
-            <Field label="이메일"><input type="email" value={form.email ?? ""} onChange={(e) => set("email", v(e.target.value))} /></Field>
+            <Field label="사번"><input value={form.employee_no ?? ""} onChange={(e) => set("employee_no", v(e.target.value))} maxLength={30} /></Field>
+            <Field label="회사 이메일"><input type="email" value={form.email ?? ""} onChange={(e) => set("email", v(e.target.value))} /></Field>
             <Field label="전화번호"><input value={form.phone ?? ""} onChange={(e) => set("phone", v(e.target.value))} placeholder="010-0000-0000" /></Field>
-            <Field label="지원 경로"><input value={form.apply_channel ?? ""} onChange={(e) => set("apply_channel", v(e.target.value))} placeholder="예: 채용 사이트, 추천" /></Field>
-            <Field label="지원일"><input type="date" value={form.applied_on ?? ""} onChange={(e) => set("applied_on", v(e.target.value))} /></Field>
-            <Field label="지원 포지션(폴더)">
-              <select value={form.folder_id ?? ""} onChange={(e) => set("folder_id", e.target.value ? Number(e.target.value) : null)}>
-                <option value="">미분류</option>
-                {tree && folderOptions(tree.folders).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            <Field label="성별">
+            <Field label="성별(선택)">
               <select value={form.gender ?? ""} onChange={(e) => set("gender", (e.target.value || null) as CardInput["gender"])}>
                 <option value="">미입력</option>
                 <option value="남">남</option>
                 <option value="여">여</option>
               </select>
             </Field>
-            <Field label="GitHub 링크"><input value={form.github_url ?? ""} onChange={(e) => set("github_url", v(e.target.value))} placeholder="https://github.com/…" /></Field>
+            <Field label="고용 형태">
+              <select value={form.employment_type} onChange={(e) => set("employment_type", e.target.value as CardInput["employment_type"])}>
+                {Object.entries(EMPLOYMENT_TYPE_LABEL).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </Field>
           </div>
         </fieldset>
 
+        {!cardId && (
+          <fieldset>
+            <legend>재직 정보</legend>
+            <div className="grid">
+              <Field label="입사일 *"><input type="date" value={form.hired_on} onChange={(e) => set("hired_on", e.target.value)} required /></Field>
+              <Field label="부서 *">
+                <select value={form.department} onChange={(e) => set("department", e.target.value)} required>
+                  <option value="">선택</option>
+                  {departmentOptions(departments).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </Field>
+              <Field label="보직·직급 *"><input value={form.position} onChange={(e) => set("position", e.target.value)} required maxLength={100} /></Field>
+            </div>
+            {departments.length === 0 && <p className="muted small">부서가 없습니다. 설정 &gt; 부서 목록에서 먼저 추가하세요.</p>}
+          </fieldset>
+        )}
+
+        {!cardId && (
+          <fieldset>
+            <legend>입사 서류</legend>
+            <p className="muted small">이력서, 자기소개서, 포트폴리오, 면접평가 파일 등. 원본 그대로 암호화해 보관하며 내용을 자동으로 읽지 않습니다.</p>
+            <DropZone label="파일을 끌어다 놓거나 눌러서 선택" onFiles={(fs) => setPending((p) => [...p, ...fs.map((file) => ({ file, doc_type: "resume" as DocType }))])} />
+            {pending.map((p, i) => (
+              <div className="row-item" key={i}>
+                <select aria-label="서류 종류" value={p.doc_type} onChange={(e) => setPending((all) => all.map((x, j) => (j === i ? { ...x, doc_type: e.target.value as DocType } : x)))}>
+                  {Object.entries(DOC_TYPE_LABEL).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select>
+                <span>{p.file.name}</span>
+                <span className="muted small">{fmtSize(p.file.size)}</span>
+                <button type="button" className="link small" onClick={() => setPending((all) => all.filter((_, j) => j !== i))}>빼기</button>
+              </div>
+            ))}
+          </fieldset>
+        )}
+
         <fieldset>
-          <legend>학력 <button type="button" className="link small" onClick={edu.add}>+ 추가</button></legend>
+          <legend>입사 전 학력(선택) <button type="button" className="link small" onClick={edu.add}>+ 추가</button></legend>
           {edu.items.map((it, i) => (
             <div className="row-item" key={i}>
               <input aria-label="학교명" placeholder="학교명 *" value={it.school} onChange={(e) => edu.update(i, { school: e.target.value })} required />
               <input aria-label="전공" placeholder="전공" value={it.major ?? ""} onChange={(e) => edu.update(i, { major: v(e.target.value) })} />
-              <input aria-label="성적" placeholder="평점" className="w-s" value={it.gpa ?? ""} onChange={(e) => edu.update(i, { gpa: v(e.target.value) })} />
-              <span>/</span>
-              <input aria-label="만점" placeholder="만점" className="w-s" value={it.gpa_max ?? ""} onChange={(e) => edu.update(i, { gpa_max: v(e.target.value) })} />
-              <input aria-label="입학 연월" type="month" value={it.start_ym ?? ""} onChange={(e) => edu.update(i, { start_ym: v(e.target.value) })} />
-              <span>~</span>
-              <input aria-label="졸업 연월" type="month" value={it.graduated_ym ?? ""} onChange={(e) => edu.update(i, { graduated_ym: v(e.target.value) })} />
+              <label className="inline">졸업<input aria-label="졸업 연월" type="month" value={it.graduated_ym ?? ""} onChange={(e) => edu.update(i, { graduated_ym: v(e.target.value) })} /></label>
               <button type="button" className="link small" onClick={() => edu.remove(i)}>삭제</button>
             </div>
           ))}
         </fieldset>
 
         <fieldset>
-          <legend>기타 이력 <button type="button" className="link small" onClick={act.add}>+ 추가</button></legend>
-          {act.items.map((it, i) => (
-            <div className="row-item" key={i}>
-              <select aria-label="구분" value={it.kind} onChange={(e) => act.update(i, { kind: e.target.value as Activity["kind"] })}>
-                <option value="training">교육기관(학원·부트캠프)</option>
-                <option value="activity">특별활동</option>
-              </select>
-              <input aria-label="이름" placeholder="이름 *" value={it.name} onChange={(e) => act.update(i, { name: e.target.value })} required />
-              <input aria-label="시작 연월" type="month" value={it.start_ym ?? ""} onChange={(e) => act.update(i, { start_ym: v(e.target.value) })} />
-              <span>~</span>
-              <input aria-label="종료 연월" type="month" value={it.end_ym ?? ""} onChange={(e) => act.update(i, { end_ym: v(e.target.value) })} />
-              <input aria-label="내용" placeholder="내용" className="grow" value={it.description ?? ""} onChange={(e) => act.update(i, { description: v(e.target.value) })} />
-              <button type="button" className="link small" onClick={() => act.remove(i)}>삭제</button>
-            </div>
-          ))}
-        </fieldset>
-
-        <fieldset>
-          <legend>경력 <button type="button" className="link small" onClick={car.add}>+ 추가</button> <span className="muted small">저장하면 최신순으로 정렬됩니다.</span></legend>
+          <legend>입사 전 경력(선택) <button type="button" className="link small" onClick={car.add}>+ 추가</button></legend>
           {car.items.map((it, i) => (
-            <div className="row-item wrap" key={i}>
+            <div className="row-item" key={i}>
               <input aria-label="회사명" placeholder="회사명 *" value={it.company} onChange={(e) => car.update(i, { company: e.target.value })} required />
               <input aria-label="보직" placeholder="보직" value={it.position ?? ""} onChange={(e) => car.update(i, { position: v(e.target.value) })} />
               <input aria-label="시작 연월" type="month" value={it.start_ym ?? ""} onChange={(e) => car.update(i, { start_ym: v(e.target.value) })} />
               <span>~</span>
-              <input aria-label="종료 연월" type="month" disabled={it.is_current} value={it.end_ym ?? ""} onChange={(e) => car.update(i, { end_ym: v(e.target.value) })} />
-              <label className="check"><input type="checkbox" checked={it.is_current} onChange={(e) => car.update(i, { is_current: e.target.checked, end_ym: e.target.checked ? null : it.end_ym })} /> 재직 중</label>
-              <label className="check"><input type="checkbox" checked={it.is_parttime} onChange={(e) => car.update(i, { is_parttime: e.target.checked })} /> 아르바이트</label>
-              <input aria-label="주요 업무" placeholder="주요 업무" className="grow" value={it.duties ?? ""} onChange={(e) => car.update(i, { duties: v(e.target.value) })} />
+              <input aria-label="종료 연월" type="month" value={it.end_ym ?? ""} onChange={(e) => car.update(i, { end_ym: v(e.target.value) })} />
               <button type="button" className="link small" onClick={() => car.remove(i)}>삭제</button>
             </div>
           ))}
         </fieldset>
 
         <fieldset>
-          <legend>개발자 정보 · 주요 프로젝트 <button type="button" className="link small" onClick={prj.add}>+ 추가</button></legend>
-          {prj.items.map((it, i) => (
-            <div className="row-item" key={i}>
-              <input aria-label="프로젝트명" placeholder="프로젝트명 *" value={it.name} onChange={(e) => prj.update(i, { name: e.target.value })} required />
-              <input aria-label="핵심 요약" placeholder="핵심 요약" className="grow" value={it.summary ?? ""} onChange={(e) => prj.update(i, { summary: v(e.target.value) })} />
-              <button type="button" className="link small" onClick={() => prj.remove(i)}>삭제</button>
-            </div>
-          ))}
-        </fieldset>
-
-        <fieldset>
-          <legend>공백 기간</legend>
-          <p className="muted small">학력·교육기관·경력 기간으로 자동 계산합니다(참고용). 계산과 다르면 아래에 직접 적으세요. 적은 내용이 우선 표시됩니다.</p>
-          <textarea rows={2} value={form.gap_override ?? ""} onChange={(e) => set("gap_override", v(e.target.value))} placeholder="예: 2019.03~2020.08 군 복무" />
+          <legend>메모</legend>
+          <textarea rows={3} value={form.memo ?? ""} onChange={(e) => set("memo", v(e.target.value))} />
         </fieldset>
 
         {error && <p className="error" role="alert">{error}</p>}
         <div className="form-actions">
-          <button disabled={busy}>{busy ? "저장 중…" : "저장"}</button>
+          <button disabled={busy}>{busy ? "저장 중…" : cardId ? "저장" : "등록"}</button>
           <button type="button" className="secondary" onClick={() => navigate(cardId ? `/cards/${cardId}` : "/cards")}>취소</button>
         </div>
       </form>

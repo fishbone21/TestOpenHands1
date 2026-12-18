@@ -8,13 +8,21 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "인사카드"
-    app_version: str = "0.1"
+    app_version: str = "0.2"
 
     database_url: str = "postgresql+psycopg://insacard:insacard@db:5432/insacard"
     # Fernet 키(URL-safe base64, 32바이트). OTP 비밀값 등 민감 필드 암호화에 사용
     encryption_key: str
     # 외부에서 접속하는 주소. 초대·재설정 메일의 링크에 쓰인다. 예: https://hr.example.com
     public_base_url: str = "https://localhost"
+
+    # 업로드 파일 저장 위치(웹 루트 밖, 암호화 저장). docker compose에서는 uploads 볼륨
+    upload_dir: str = "/data/uploads"
+    max_upload_mb: int = 20
+    max_onboarding_files: int = 15  # 카드당 입사 서류 최대 개수(spec 3장 기본값)
+
+    # 보관 정책(spec 2·8장)
+    retention_years_after_leave: int = 3
 
     # 메일(SMTP). 4단계에서 설정 화면으로 옮겨질 예정
     smtp_host: str = "localhost"
@@ -34,7 +42,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
 
     login_warning: str = (
-        "본 사이트의 모든 정보는 개인정보를 포함한 회사 비밀 정보입니다. "
+        "본 사이트의 모든 정보는 개인정보와 임금 정보를 포함한 회사 비밀 정보입니다. "
         "권한이 없는 사람의 접속을 금지합니다. "
         "화면 내용을 촬영·복사·외부 공유하지 마십시오."
     )

@@ -1,4 +1,4 @@
-# 인사카드 v0.1 — docker compose up -d 한 번으로 실행
+# 인사카드 v0.2 — docker compose up -d 한 번으로 실행
 # 설정 값은 .env 파일에서 읽는다(.env.example 참고)
 services:
   db:
@@ -35,6 +35,10 @@ services:
       SMTP_FROM: ${SMTP_FROM:-insacard@localhost}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
       SMTP_SSL: ${SMTP_SSL:-false}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      # 업로드 파일(암호화 저장). 웹 서버(web)에는 연결하지 않는다
+      - uploads:/data/uploads
 
   web:
     build: ./frontend
@@ -72,5 +76,6 @@ services:
 
 volumes:
   db_data:
+  uploads:
   certs:
   certbot_www:

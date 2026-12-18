@@ -80,17 +80,6 @@ button.link.danger { color: #444; font-weight: 600; }
 .tabs a.on { color: var(--fg); border-bottom-color: var(--fg); font-weight: 600; }
 
 /* 인사카드 보기 */
-.cards-layout { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: start; }
-.folder-tree { border: 1px solid var(--line); background: #fafafa; padding: 10px 0; }
-.folder-tree ul { list-style: none; margin: 0; padding: 0; }
-.folder-tree li { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
-.folder-tree li.sel { background: #e9e9e9; }
-.folder-tree li.depth-1 .tree-item { padding-left: 30px; }
-.folder-tree .tree-actions { display: none; white-space: nowrap; }
-.folder-tree li:hover .tree-actions { display: inline; }
-.folder-head { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 8px; }
-.tree-item { display: flex; gap: 6px; align-items: center; background: none; border: none; color: var(--fg); padding: 6px 12px; text-align: left; flex: 1; min-width: 0; border-radius: 0; }
-.tree-item .muted { margin-left: auto; font-size: 12px; }
 .cards-main { min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
 .toolbar h2 { margin: 0 8px 0 0; }
@@ -106,9 +95,6 @@ button.link.danger { color: #444; font-weight: 600; }
 .table.compact th, .table.compact td { padding: 5px 8px; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 14px; }
 .badge { display: inline-block; padding: 1px 8px; border: 1px solid #999; border-radius: 10px; font-size: 12px; font-weight: 500; vertical-align: middle; }
-.badge.st-applying { background: #fff; }
-.badge.st-on_hold { background: #f0f0f0; border-style: dashed; }
-.badge.st-rejected { color: #888; border-color: #ccc; }
 .badge.st-employed { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
 .badge.st-left { background: #ddd; color: #555; border-color: #ccc; }
 .tag { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); }
@@ -160,3 +146,9 @@ ol.events { list-style: none; padding: 0; margin: 10px 0; border-left: 2px solid
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .modal { background: #fff; width: 460px; padding: 22px 26px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
 .modal h3 { margin: 0; }
+
+/* 파일 첨부 */
+.dropzone { flex: 1; border: 1px dashed #999; padding: 12px 14px; background: #fafafa; cursor: pointer; color: var(--fg); }
+.dropzone.over { background: #ececec; border-color: var(--fg); }
+.files-panel .table { margin-top: 6px; }
+.pre { white-space: pre-wrap; }

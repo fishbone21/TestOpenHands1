@@ -1,7 +1,8 @@
-"""card 앱 모델: 폴더, 인사카드(학력·기타 이력·경력·프로젝트), 재직 이력, 이벤트, 평가, 파기 로그.
+"""card 앱 모델(spec v0.2): 내부 직원 인사카드, 재직 기간, 부서·보직 이력, 이벤트, 파일, 파기 로그.
 
-- 전화번호·이메일은 암호화해 저장한다(spec 8장). 3단계 중복 확인을 위해 정규화한 값의 HMAC 인덱스도 둔다.
-- 연월 값은 "YYYY-MM" 문자열로 저장한다(이력서의 연월 단위 정보에 맞춤).
+- 카드는 재직·퇴사 두 상태만 가진다(spec 2장). 지원자 정보는 저장하지 않는다.
+- 전화번호·이메일·메모는 암호화해 저장한다(spec 8장).
+- 연월 값은 "YYYY-MM" 문자열로 저장한다.
 """
 from datetime import date, datetime
 
@@ -14,7 +15,6 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -22,44 +22,42 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
 # 상태(spec 2장)
-ST_APPLYING = "applying"  # 지원중
-ST_ON_HOLD = "on_hold"  # 보류
-ST_REJECTED = "rejected"  # 불합격
 ST_EMPLOYED = "employed"  # 재직
 ST_LEFT = "left"  # 퇴사
-STATUSES = (ST_APPLYING, ST_ON_HOLD, ST_REJECTED, ST_EMPLOYED, ST_LEFT)
-STATUS_LABEL = {
-    ST_APPLYING: "지원중",
-    ST_ON_HOLD: "보류",
-    ST_REJECTED: "불합격",
-    ST_EMPLOYED: "재직",
-    ST_LEFT: "퇴사",
-}
-# 허용 전환(spec 2장). 그 밖의 전환은 거부한다
-TRANSITIONS: dict[str, tuple[str, ...]] = {
-    ST_APPLYING: (ST_ON_HOLD, ST_REJECTED, ST_EMPLOYED),
-    ST_ON_HOLD: (ST_APPLYING, ST_REJECTED),
-    ST_REJECTED: (ST_APPLYING,),
-    ST_EMPLOYED: (ST_LEFT,),
-    ST_LEFT: (ST_EMPLOYED,),
-}
+STATUSES = (ST_EMPLOYED, ST_LEFT)
+STATUS_LABEL = {ST_EMPLOYED: "재직", ST_LEFT: "퇴사"}
+# 허용 전환: 재직 → 퇴사, 퇴사 → 재직(재입사)
+TRANSITIONS: dict[str, tuple[str, ...]] = {ST_EMPLOYED: (ST_LEFT,), ST_LEFT: (ST_EMPLOYED,)}
 
 EXIT_REASONS = {"voluntary": "자발", "recommended": "권고", "contract_end": "계약만료", "other": "기타"}
+EMPLOYMENT_TYPES = {"regular": "정규직", "contract": "계약직", "other": "기타"}
 GRADES = ("A", "B", "C", "D")
 
 EVENT_USER = "user"
 EVENT_SYSTEM = "system"  # 상태 변경 등 자동 기록. 사용자가 수정·삭제할 수 없다
 
+# 파일 분류
+FILE_ONBOARDING = "onboarding"  # 입사 서류(이력서·면접평가 등)
+FILE_ATTACHMENT = "attachment"  # 근로계약서 등 그 밖의 카드 단위 파일
+FILE_CATEGORIES = (FILE_ONBOARDING, FILE_ATTACHMENT)
+DOC_TYPES = {
+    "resume": "이력서",
+    "cover_letter": "자기소개서",
+    "portfolio": "포트폴리오",
+    "interview": "면접평가",
+    "other": "기타",
+}
 
-class Folder(Base):
-    """지원 포지션 폴더. 2단계까지 중첩(parent_id가 있는 폴더는 하위 폴더를 가질 수 없다)."""
 
-    __tablename__ = "folders"
-    __table_args__ = (UniqueConstraint("parent_id", "name", name="uq_folders_parent_name"),)
+class Department(Base):
+    """설정 > 부서 목록. 이름을 바꿔도 카드의 부서 이력은 당시 이름 그대로 남는다(문자열로 보관)."""
+
+    __tablename__ = "departments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100))
-    parent_id: Mapped[int | None] = mapped_column(ForeignKey("folders.id", ondelete="RESTRICT"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -67,47 +65,31 @@ class Card(Base):
     __tablename__ = "cards"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    status: Mapped[str] = mapped_column(String(10), default=ST_APPLYING, index=True)
-    folder_id: Mapped[int | None] = mapped_column(ForeignKey("folders.id", ondelete="RESTRICT"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(10), default=ST_EMPLOYED, index=True)
 
     # 기본 정보
     name: Mapped[str] = mapped_column(String(100), index=True)
+    employee_no: Mapped[str | None] = mapped_column(String(30), nullable=True, unique=True)
     email_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
-    email_index: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     phone_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
-    phone_index: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    apply_channel: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    applied_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     gender: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    github_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    # 공백 기간: 자동 계산은 참고용이고, 관리자가 적은 내용이 있으면 그것을 우선 표시한다
-    gap_override: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    # 보류 정보(보류 지정 시 필수)
-    hold_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    hold_review_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    memo_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # 재직 정보(현재 값). 변경 이력은 CardAssignment, 재직 기간은 CardEmployment
-    department: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    position: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    department: Mapped[str] = mapped_column(String(100), index=True)
+    position: Mapped[str] = mapped_column(String(100))
+    employment_type: Mapped[str] = mapped_column(String(10), default="regular")
 
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    folder: Mapped[Folder | None] = relationship()
     educations: Mapped[list["CardEducation"]] = relationship(
         cascade="all, delete-orphan", order_by="CardEducation.sort", passive_deletes=True
     )
-    activities: Mapped[list["CardActivity"]] = relationship(
-        cascade="all, delete-orphan", order_by="CardActivity.sort", passive_deletes=True
-    )
     careers: Mapped[list["CardCareer"]] = relationship(
         cascade="all, delete-orphan", order_by="CardCareer.sort", passive_deletes=True
-    )
-    projects: Mapped[list["CardProject"]] = relationship(
-        cascade="all, delete-orphan", order_by="CardProject.sort", passive_deletes=True
     )
     employments: Mapped[list["CardEmployment"]] = relationship(
         cascade="all, delete-orphan", order_by="CardEmployment.hired_on", passive_deletes=True
@@ -115,6 +97,8 @@ class Card(Base):
 
 
 class CardEducation(Base):
+    """입사 전 학력(선택 입력)."""
+
     __tablename__ = "card_educations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -122,28 +106,12 @@ class CardEducation(Base):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     school: Mapped[str] = mapped_column(String(100))
     major: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    gpa: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    gpa_max: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    start_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
     graduated_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
 
 
-class CardActivity(Base):
-    """기타 이력: 특별활동(activity) 또는 교육기관 이수(training)."""
-
-    __tablename__ = "card_activities"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
-    sort: Mapped[int] = mapped_column(Integer, default=0)
-    kind: Mapped[str] = mapped_column(String(10))
-    name: Mapped[str] = mapped_column(String(200))
-    start_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
-    end_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
 class CardCareer(Base):
+    """입사 전 경력(선택 입력)."""
+
     __tablename__ = "card_careers"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -153,20 +121,6 @@ class CardCareer(Base):
     position: Mapped[str | None] = mapped_column(String(100), nullable=True)
     start_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
     end_ym: Mapped[str | None] = mapped_column(String(7), nullable=True)
-    is_current: Mapped[bool] = mapped_column(Boolean, default=False)
-    # 아르바이트는 3개월 이상일 때만 공백 계산에서 소속 기간으로 본다
-    is_parttime: Mapped[bool] = mapped_column(Boolean, default=False)
-    duties: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-class CardProject(Base):
-    __tablename__ = "card_projects"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
-    sort: Mapped[int] = mapped_column(Integer, default=0)
-    name: Mapped[str] = mapped_column(String(200))
-    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class CardEmployment(Base):
@@ -183,12 +137,13 @@ class CardEmployment(Base):
 
 
 class CardAssignment(Base):
-    """부서·보직 변경 이력(spec 3장 '변경 시 이력으로 남김')."""
+    """부서·보직 변경 이력(변경일, 변경자, 이후 값. 이전 값은 직전 행)."""
 
     __tablename__ = "card_assignments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    effective_on: Mapped[date] = mapped_column(Date)
     department: Mapped[str] = mapped_column(String(100))
     position: Mapped[str] = mapped_column(String(100))
     changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -206,7 +161,7 @@ class CardEvent(Base):
     occurred_on: Mapped[date] = mapped_column(Date)
     title: Mapped[str] = mapped_column(String(200))
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # 시스템 이벤트의 구조화된 정보(예: {"from": "applying", "to": "employed"})
+    # 시스템 이벤트의 구조화된 정보(예: {"from": "employed", "to": "left"})
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -233,34 +188,25 @@ class CardEventRevision(Base):
     edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class CardEvaluation(Base):
-    """연도별 평가(재직자). 한 연도에 하나."""
+class CardFile(Base):
+    """카드에 딸린 업로드 파일. 내용은 암호화해 웹 루트 밖(UPLOAD_DIR)에 무작위 이름으로 저장한다."""
 
-    __tablename__ = "card_evaluations"
-    __table_args__ = (UniqueConstraint("card_id", "year", name="uq_card_evaluations_card_year"),)
+    __tablename__ = "card_files"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
-    year: Mapped[int] = mapped_column(Integer)
-    grade: Mapped[str] = mapped_column(String(1))
-    comment: Mapped[str] = mapped_column(Text)
-    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    revisions: Mapped[list["CardEvaluationRevision"]] = relationship(
-        cascade="all, delete-orphan", order_by="CardEvaluationRevision.id.desc()", passive_deletes=True
+    category: Mapped[str] = mapped_column(String(20), index=True)
+    doc_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 입사 서류가 속한 재직 기간(재입사 시 이전 이력서는 그 기간의 서류로 남는다)
+    employment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("card_employments.id", ondelete="SET NULL"), nullable=True
     )
-
-
-class CardEvaluationRevision(Base):
-    __tablename__ = "card_evaluation_revisions"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    evaluation_id: Mapped[int] = mapped_column(ForeignKey("card_evaluations.id", ondelete="CASCADE"), index=True)
-    grade: Mapped[str] = mapped_column(String(1))
-    comment: Mapped[str] = mapped_column(Text)
-    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_name: Mapped[str] = mapped_column(String(64), unique=True)
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DisposalLog(Base):

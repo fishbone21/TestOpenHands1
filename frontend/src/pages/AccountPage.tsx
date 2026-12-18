@@ -10,7 +10,6 @@ export function AccountPage({ me, onChanged }: { me: Me; onChanged: () => void }
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [setup, setSetup] = useState<TotpSetup | null>(null);
-  const [disablePw, setDisablePw] = useState("");
 
   const wrap = async (fn: () => Promise<void>) => {
     setMsg("");
@@ -37,7 +36,7 @@ export function AccountPage({ me, onChanged }: { me: Me; onChanged: () => void }
   return (
     <section className="narrow">
       <h2>내 계정</h2>
-      <p className="muted">{me.name} · {me.email} · {me.role === "admin" ? "관리자" : "사용자"}</p>
+      <p className="muted">{me.name} · {me.email} · 관리자</p>
       {msg && <p className="notice" role="status">{msg}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
@@ -51,19 +50,7 @@ export function AccountPage({ me, onChanged }: { me: Me; onChanged: () => void }
 
       <h3>2단계 인증(OTP)</h3>
       {me.totp_enabled ? (
-        me.role === "admin" ? (
-          <p className="muted">사용 중입니다. 관리자는 2단계 인증이 필수라 끌 수 없습니다.</p>
-        ) : (
-          <form className="stack" onSubmit={(e) => { e.preventDefault(); wrap(async () => {
-            await api("POST", "/api/auth/me/totp/disable", { password: disablePw });
-            setDisablePw("");
-            onChanged();
-          }); }}>
-            <p className="muted">사용 중입니다. 끄려면 비밀번호를 입력하세요.</p>
-            <label>비밀번호<input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} required /></label>
-            <button className="secondary">2단계 인증 끄기</button>
-          </form>
-        )
+        <p className="muted">사용 중입니다. 관리자는 2단계 인증이 필수라 끌 수 없습니다.</p>
       ) : setup ? (
         <TotpSetupForm setup={setup} onConfirm={(code) => wrap(async () => {
           await api("POST", "/api/auth/me/totp/confirm", { code });
@@ -72,7 +59,7 @@ export function AccountPage({ me, onChanged }: { me: Me; onChanged: () => void }
         })} />
       ) : (
         <>
-          <p className="muted">사용자 계정은 선택 사항입니다. 켜면 로그인할 때 OTP 코드를 한 번 더 입력합니다.</p>
+          <p className="muted">관리자는 2단계 인증이 필수입니다. 지금 등록하세요.</p>
           <button onClick={() => wrap(async () => setSetup(await api<TotpSetup>("POST", "/api/auth/me/totp/start")))}>2단계 인증 켜기</button>
         </>
       )}

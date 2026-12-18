@@ -15,6 +15,10 @@ if "TEST_DATABASE_URL" in os.environ:
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
 os.environ.setdefault("ENCRYPTION_KEY", base64.urlsafe_b64encode(b"0" * 32).decode())
 os.environ["PUBLIC_BASE_URL"] = "https://hr.test"
+# 업로드 파일은 테스트 실행마다 임시 폴더에 저장한다
+import tempfile  # noqa: E402
+
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="insacard-test-")
 
 import pyotp  # noqa: E402
 import pytest  # noqa: E402
@@ -116,6 +120,27 @@ def admin(db):
 def admin_client(client, admin):
     login(client, admin.email, totp_secret=admin.totp_plain)
     return client
+
+
+# ---------------------------------------------------------------- 카드 공통
+
+# 테스트용 가상 직원 데이터(실제 인물 아님)
+PDF = b"%PDF-1.4\n% sample\n"
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 16
+
+
+@pytest.fixture
+def depts(admin_client):
+    for name in ("개발팀", "영업팀", "경영지원팀"):
+        assert admin_client.post("/api/departments", json={"name": name}).status_code == 201
+    return admin_client
+
+
+def make_card(client, name="김가상", hired_on="2024-03-02", department="개발팀", position="사원", **extra):
+    body = {"name": name, "hired_on": hired_on, "department": department, "position": position, **extra}
+    r = client.post("/api/cards", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
 
 
 def link_token(message, kind):

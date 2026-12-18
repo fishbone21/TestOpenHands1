@@ -10,25 +10,30 @@ from app.common.timeutil import utcnow
 from tests.conftest import PASSWORD, link_token, login, make_user
 
 
-def _invite(client, email="new@corp.test", role="user", name="신규"):
-    r = client.post("/api/admin/users", json={"name": name, "email": email, "role": role})
+def _invite(client, email="new@corp.test", name="신규"):
+    r = client.post("/api/admin/users", json={"name": name, "email": email})
     assert r.status_code == 201, r.text
     return r.json()
 
 
-def test_user_cannot_access_admin_api(client, db):
+def _invite_mail(outbox):
+    return [m for m in outbox if "초대" in m["Subject"]][-1]
+
+
+def test_legacy_user_role_cannot_access_admin_api(client, db):
+    """v0.2에서 일반 사용자 역할은 없다. 남아 있는 예전 계정이 있어도 관리 기능은 막힌다."""
     make_user(db, "u@corp.test")
     login(client, "u@corp.test")
     assert client.get("/api/admin/users").status_code == 403
     assert client.post("/api/admin/users", json={"name": "x", "email": "x@corp.test"}).status_code == 403
 
 
-def test_invite_flow_user_sets_password_and_logs_in(admin_client, new_client, outbox):
-    """완료 기준: 초대 메일의 링크로 사용자가 비밀번호를 설정하고 로그인한다."""
+def test_invite_flow_admin_sets_password_and_registers_otp(admin_client, new_client, outbox):
+    """초대는 항상 관리자 계정이다. 링크에서 비밀번호를 설정하고, 첫 로그인 때 OTP를 등록한다."""
     res = _invite(admin_client)
     assert res["mail_sent"] is True and res["link"] is None
     assert res["user"]["status"] == "invited"
-    mail = outbox[-1]
+    mail = next(m for m in outbox if m["To"] == "new@corp.test")
     assert mail["To"] == "new@corp.test" and "초대" in mail["Subject"]
     assert "72시간" in mail.get_content()
     token = link_token(mail, "invite")
@@ -42,13 +47,12 @@ def test_invite_flow_user_sets_password_and_logs_in(admin_client, new_client, ou
     assert guest.post("/api/auth/invite/accept", json={"token": token, "password": "Welcome-123"}).status_code == 204
     assert guest.post("/api/auth/invite/accept", json={"token": token, "password": "Welcome-123"}).status_code == 400
     r = guest.post("/api/auth/login", json={"email": "new@corp.test", "password": "Welcome-123"})
-    assert r.json() == {"next": "done"}
-    assert guest.get("/api/auth/me").json()["role"] == "user"
+    assert r.json() == {"next": "totp_setup"}
 
 
 def test_invite_expires_after_72h(admin_client, new_client, db, outbox):
     _invite(admin_client)
-    token = link_token(outbox[-1], "invite")
+    token = link_token(_invite_mail(outbox), "invite")
     tok = db.scalar(select(OneTimeToken))
     assert timedelta(hours=71) < tok.expires_at - utcnow() <= timedelta(hours=72)
     tok.expires_at = utcnow() - timedelta(minutes=1)
@@ -58,9 +62,9 @@ def test_invite_expires_after_72h(admin_client, new_client, db, outbox):
 
 def test_resend_invite_invalidates_old_link(admin_client, new_client, outbox):
     uid = _invite(admin_client)["user"]["id"]
-    old = link_token(outbox[-1], "invite")
+    old = link_token(_invite_mail(outbox), "invite")
     assert admin_client.post(f"/api/admin/users/{uid}/resend-invite").status_code == 200
-    new = link_token(outbox[-1], "invite")
+    new = link_token(_invite_mail(outbox), "invite")
     g = new_client()
     assert g.get(f"/api/auth/invite/{old}").status_code == 400
     assert g.get(f"/api/auth/invite/{new}").status_code == 200
@@ -82,7 +86,7 @@ def test_mail_failure_returns_link(admin_client, monkeypatch):
 
 def test_invite_admin_notifies_all_admins(admin_client, db, outbox):
     make_user(db, "admin2@corp.test", role="admin", totp_secret=pyotp.random_base32())
-    _invite(admin_client, email="boss@corp.test", role="admin")
+    _invite(admin_client, email="boss@corp.test")
     notices = [m for m in outbox if "관리자 추가" in m["Subject"]]
     assert len(notices) == 1
     to = notices[0]["To"]
@@ -102,57 +106,49 @@ def test_admin_sends_reset_link(admin_client, new_client, db, outbox):
 # ---------------------------------------------------------------- 마지막 관리자 보호
 
 
-def test_last_admin_cannot_be_demoted(admin_client, admin):
-    """완료 기준: 마지막 관리자는 삭제·강등할 수 없다."""
-    r = admin_client.patch(f"/api/admin/users/{admin.id}/role", json={"role": "user"})
+def test_role_change_api_removed(admin_client, admin):
+    """역할은 관리자 하나뿐이라 강등 API가 없다."""
+    assert admin_client.patch(f"/api/admin/users/{admin.id}/role", json={"role": "user"}).status_code in (404, 405)
+
+
+def test_last_admin_cannot_be_disabled(admin_client, admin):
+    """완료 기준: 마지막 관리자는 비활성화할 수 없다."""
+    r = admin_client.post(f"/api/admin/users/{admin.id}/disable")
     assert r.status_code == 409
     assert "마지막 관리자" in r.json()["detail"]
 
 
-def test_last_admin_cannot_be_disabled(admin_client, admin):
-    r = admin_client.post(f"/api/admin/users/{admin.id}/disable")
-    assert r.status_code == 409
-
-
 def test_invited_admin_does_not_count_as_active(admin_client, admin):
-    _invite(admin_client, email="boss@corp.test", role="admin")
-    assert admin_client.patch(f"/api/admin/users/{admin.id}/role", json={"role": "user"}).status_code == 409
+    _invite(admin_client, email="boss@corp.test")
+    assert admin_client.post(f"/api/admin/users/{admin.id}/disable").status_code == 409
 
 
-def test_demote_and_disable_when_other_admin_exists(admin_client, admin, db, new_client, outbox):
+def test_disable_when_other_admin_exists(admin_client, admin, db, new_client, outbox):
     secret = pyotp.random_base32()
     a2 = make_user(db, "admin2@corp.test", role="admin", totp_secret=secret)
     c2 = new_client()
     login(c2, a2.email, totp_secret=secret)
 
-    r = admin_client.patch(f"/api/admin/users/{a2.id}/role", json={"role": "user"})
-    assert r.status_code == 200 and r.json()["role"] == "user"
-    assert any("권한 변경" in m["Subject"] for m in outbox)
-    # 역할이 바뀐 사용자는 다시 로그인해야 한다
-    assert c2.get("/api/auth/me").status_code == 401
-    # 이제 admin 혼자 → 강등 불가
-    assert admin_client.patch(f"/api/admin/users/{admin.id}/role", json={"role": "user"}).status_code == 409
-
-    # 다시 승격 후 첫 관리자를 비활성화
-    admin_client.patch(f"/api/admin/users/{a2.id}/role", json={"role": "admin"})
     r = admin_client.post(f"/api/admin/users/{admin.id}/disable")
     assert r.status_code == 200 and r.json()["status"] == "disabled"
+    assert any("비활성화" in m["Subject"] for m in outbox)
     # 비활성화된 본인 세션은 즉시 끊긴다
     assert admin_client.get("/api/auth/me").status_code == 401
-    # 남은 관리자 a2는 마지막이므로 강등 불가
-    login(c2, a2.email, totp_secret=secret)
-    assert c2.patch(f"/api/admin/users/{a2.id}/role", json={"role": "user"}).status_code == 409
+    # 남은 관리자 a2는 마지막이므로 비활성화 불가
+    assert c2.post(f"/api/admin/users/{a2.id}/disable").status_code == 409
 
 
-def test_disable_and_enable_user(admin_client, db, new_client):
-    u = make_user(db, "u@corp.test")
+def test_disable_and_enable_admin(admin_client, db, new_client, outbox):
+    secret = pyotp.random_base32()
+    u = make_user(db, "a2@corp.test", role="admin", totp_secret=secret)
     uc = new_client()
-    login(uc, "u@corp.test")
+    login(uc, "a2@corp.test", totp_secret=secret)
     assert admin_client.post(f"/api/admin/users/{u.id}/disable").json()["status"] == "disabled"
     assert uc.get("/api/auth/me").status_code == 401
-    assert uc.post("/api/auth/login", json={"email": "u@corp.test", "password": PASSWORD}).status_code == 401
+    assert uc.post("/api/auth/login", json={"email": "a2@corp.test", "password": PASSWORD}).status_code == 401
     assert admin_client.post(f"/api/admin/users/{u.id}/enable").json()["status"] == "active"
-    assert uc.post("/api/auth/login", json={"email": "u@corp.test", "password": PASSWORD}).status_code == 200
+    assert uc.post("/api/auth/login", json={"email": "a2@corp.test", "password": PASSWORD}).status_code == 200
+    assert any("다시 활성화" in m.get_content() for m in outbox)
 
 
 def test_reset_totp(admin_client, db, new_client):

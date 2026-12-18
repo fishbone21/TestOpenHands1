@@ -18,7 +18,7 @@ def test_public_config_has_login_warning(client):
     r = client.get("/api/public/config")
     assert r.status_code == 200
     assert "권한이 없는 사람의 접속을 금지합니다" in r.json()["login_warning"]
-    assert r.json()["app_version"] == "0.1"
+    assert r.json()["app_version"] == "0.2"
 
 
 def test_user_login_logout(client, db):

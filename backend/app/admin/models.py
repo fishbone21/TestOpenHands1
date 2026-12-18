@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
 ROLE_ADMIN = "admin"
+# v0.2부터 계정은 관리자 한 종류뿐이다(spec 1장). 예전 "user" 역할 계정은 0003 마이그레이션에서 비활성화했다
 ROLE_USER = "user"
 
 STATUS_INVITED = "invited"  # 초대 메일 발송, 비밀번호 미설정
@@ -23,7 +24,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(100))
-    role: Mapped[str] = mapped_column(String(10), default=ROLE_USER)
+    role: Mapped[str] = mapped_column(String(10), default=ROLE_ADMIN)
     status: Mapped[str] = mapped_column(String(10), default=STATUS_INVITED)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # OTP 비밀값은 암호화해서 저장한다(common.crypto)

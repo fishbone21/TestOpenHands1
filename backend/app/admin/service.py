@@ -63,9 +63,8 @@ def reset_link(raw: str) -> str:
 
 def send_invite_mail(user: User, raw: str) -> bool:
     s = get_settings()
-    role = "관리자" if user.is_admin else "사용자"
     body = (
-        f"{user.name}님, 인사카드 {role} 계정에 초대되었습니다.\n\n"
+        f"{user.name}님, 인사카드 관리자 계정에 초대되었습니다.\n\n"
         f"아래 링크에서 비밀번호를 설정하면 로그인할 수 있습니다. 링크는 {s.invite_valid_hours}시간 동안 유효합니다.\n\n"
         f"{invite_link(raw)}\n\n"
         "본인이 요청하지 않았다면 이 메일을 무시하세요."

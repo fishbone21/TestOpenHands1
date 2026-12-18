@@ -1,138 +1,69 @@
-"""card 앱 도메인 로직: 공백 기간 계산, 정규화, 시스템 이벤트 기록."""
-import re
-from dataclasses import dataclass
-from datetime import date
+"""card 앱 도메인 로직: 시스템 이벤트 기록, 삭제 가능 여부."""
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.admin.models import User
-from app.card.models import (
-    EVENT_SYSTEM,
-    STATUS_LABEL,
-    Card,
-    CardActivity,
-    CardCareer,
-    CardEducation,
-    CardEvent,
-)
+from app.card.models import EVENT_SYSTEM, ST_LEFT, STATUS_LABEL, Card, CardEvent
 from app.common import timeutil
+from app.config import get_settings
 
-GAP_MIN_MONTHS = 3  # spec 3장: 3개월 이상인 공백만 표시(기본값)
-PARTTIME_MIN_MONTHS = 3  # 3개월 이상 아르바이트만 소속 기간으로 본다
+MISTAKE_DELETE_DAYS = 7  # spec 2장: 등록 후 7일 이내, 기록 없는 카드는 잘못 만든 카드로 보고 삭제 허용
 
-
-def normalize_email(v: str) -> str:
-    return v.strip().lower()
-
-
-def normalize_phone(v: str) -> str:
-    return re.sub(r"\D", "", v)
+# 평가·연봉·상담 기록이 있는지 확인하는 함수들. 각 단계(B·C·D)에서 등록한다
+_record_checks: list = []
 
 
-def ym_index(ym: str) -> int:
-    y, m = ym.split("-")
-    return int(y) * 12 + int(m) - 1
+def register_record_check(fn) -> None:
+    """fn(db, card) -> str | None: 기록이 있으면 그 이름(예: "평가")을 돌려준다."""
+    _record_checks.append(fn)
 
 
-def ym_str(idx: int) -> str:
-    return f"{idx // 12:04d}-{idx % 12 + 1:02d}"
+def add_years(d: date, years: int) -> date:
+    try:
+        return d.replace(year=d.year + years)
+    except ValueError:  # 2월 29일
+        return d.replace(year=d.year + years, day=28)
 
 
-@dataclass
-class Gap:
-    start_ym: str
-    end_ym: str
-    months: int
+def last_left_on(card: Card) -> date | None:
+    lefts = [e.left_on for e in card.employments if e.left_on]
+    return max(lefts) if lefts else None
 
 
-@dataclass
-class GapResult:
-    gaps: list[Gap]
-    unclear: list[str]  # 기간이 불명확해 계산에서 뺀 항목
-    reference_ym: str  # 마지막 공백 계산 기준(지원일, 없으면 카드 생성일)
+def disposal_due_on(card: Card) -> date | None:
+    """퇴사 카드가 파기 대상이 되는 날(퇴사일 + 보관 기간)."""
+    if card.status != ST_LEFT:
+        return None
+    left = last_left_on(card)
+    return add_years(left, get_settings().retention_years_after_leave) if left else None
 
 
-def compute_gaps(
-    educations: list[CardEducation],
-    activities: list[CardActivity],
-    careers: list[CardCareer],
-    reference: date,
-) -> GapResult:
-    """spec 3장 공백 기간 계산 규칙.
-
-    학교·교육기관·회사·3개월 이상 아르바이트 중 어디에도 속하지 않은 기간을 공백으로 본다.
-    기간이 겹치면 합치고, 3개월 이상인 공백만 돌려준다. 시작·종료가 불명확한 항목은 따로 모은다.
-    마지막 소속 이후 기준월(지원일) 전까지의 기간도 공백으로 본다.
-    """
-    ref = reference.year * 12 + reference.month - 1
-    periods: list[tuple[int, int]] = []
-    unclear: list[str] = []
-
-    for e in educations:
-        if e.start_ym and e.graduated_ym:
-            periods.append((ym_index(e.start_ym), ym_index(e.graduated_ym)))
-        else:
-            unclear.append(f"학력: {e.school}")
-    for a in activities:
-        if a.kind != "training":
-            continue  # 특별활동은 소속 기간으로 보지 않는다
-        if a.start_ym and a.end_ym:
-            periods.append((ym_index(a.start_ym), ym_index(a.end_ym)))
-        else:
-            unclear.append(f"교육기관: {a.name}")
-    for c in careers:
-        end = ref if c.is_current else (ym_index(c.end_ym) if c.end_ym else None)
-        if not c.start_ym or end is None:
-            unclear.append(f"경력: {c.company}")
-            continue
-        start = ym_index(c.start_ym)
-        if c.is_parttime and end - start + 1 < PARTTIME_MIN_MONTHS:
-            continue
-        periods.append((start, end))
-
-    periods = sorted(p for p in periods if p[0] <= p[1])
-    merged: list[list[int]] = []
-    for s, e in periods:
-        if merged and s <= merged[-1][1] + 1:
-            merged[-1][1] = max(merged[-1][1], e)
-        else:
-            merged.append([s, e])
-
-    gaps: list[Gap] = []
-    bounds = [(merged[i][1], merged[i + 1][0]) for i in range(len(merged) - 1)]
-    if merged and merged[-1][1] < ref:
-        bounds.append((merged[-1][1], ref))
-    for prev_end, next_start in bounds:
-        months = next_start - prev_end - 1
-        if months >= GAP_MIN_MONTHS:
-            gaps.append(Gap(ym_str(prev_end + 1), ym_str(next_start - 1), months))
-    return GapResult(gaps=gaps, unclear=unclear, reference_ym=ym_str(ref))
+def delete_blocked_reason(db: Session, card: Card) -> str | None:
+    """수동 삭제가 막히는 이유. None이면 삭제할 수 있다(spec 2장)."""
+    today = timeutil.today()
+    due = disposal_due_on(card)
+    if due and due <= today:
+        return None
+    created = card.created_at.astimezone(timeutil.KST).date() if card.created_at else today
+    if today - created <= timedelta(days=MISTAKE_DELETE_DAYS):
+        found = [name for fn in _record_checks if (name := fn(db, card))]
+        if not found:
+            return None
+        return f"{', '.join(found)} 기록이 있는 카드는 퇴사 후 {get_settings().retention_years_after_leave}년이 지나야 삭제할 수 있습니다."
+    years = get_settings().retention_years_after_leave
+    if due:
+        return f"근로 관련 서류 보존 의무로 {due.isoformat()}(퇴사 후 {years}년)부터 삭제할 수 있습니다."
+    return f"근로 관련 서류 보존 의무로 퇴사 후 {years}년이 지나야 삭제할 수 있습니다."
 
 
-def gap_reference(card: Card) -> date:
-    if card.applied_on:
-        return card.applied_on
-    return card.created_at.astimezone(timeutil.KST).date() if card.created_at else timeutil.today()
-
-
-def sort_careers_latest_first(careers: list[CardCareer]) -> list[CardCareer]:
-    """spec 3장: 경력은 최신순. 재직 중 → 종료월 → 시작월 순으로 내림차순."""
-    return sorted(
-        careers,
-        key=lambda c: (c.is_current, c.end_ym or ("9999-12" if c.is_current else ""), c.start_ym or ""),
-        reverse=True,
-    )
-
-
-def sort_educations_latest_first(educations: list[CardEducation]) -> list[CardEducation]:
-    return sorted(educations, key=lambda e: (e.graduated_ym or "", e.start_ym or ""), reverse=True)
-
-
-def add_system_event(db: Session, card: Card, actor: User | None, title: str, content: str | None, data: dict) -> CardEvent:
+def add_system_event(
+    db: Session, card: Card, actor: User | None, title: str, content: str | None, data: dict, occurred_on: date | None = None
+) -> CardEvent:
     ev = CardEvent(
         card_id=card.id,
         kind=EVENT_SYSTEM,
-        occurred_on=timeutil.today(),
+        occurred_on=occurred_on or timeutil.today(),
         title=title,
         content=content,
         data=data,

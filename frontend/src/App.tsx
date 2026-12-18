@@ -8,6 +8,7 @@ import { SetPasswordPage } from "./pages/SetPasswordPage";
 import { CardDetailPage } from "./pages/CardDetailPage";
 import { CardFormPage } from "./pages/CardFormPage";
 import { CardsPage } from "./pages/CardsPage";
+import { DepartmentsPage } from "./pages/DepartmentsPage";
 import { SettingsTabs } from "./pages/SettingsTabs";
 import { Shell } from "./pages/Shell";
 import { TrashPage } from "./pages/TrashPage";
@@ -94,25 +95,29 @@ function Inner() {
     setMe(null);
   };
 
-  const isAdmin = me.role === "admin";
   const cardMatch = path.match(/^\/cards\/(\d+)(\/edit)?$/);
   let page;
   if (path === "/account") page = <AccountPage me={me} onChanged={loadMe} />;
-  else if (path.startsWith("/settings") && isAdmin)
+  else if (path.startsWith("/settings")) {
+    const settings: Record<string, React.ReactNode> = {
+      "/settings/departments": <DepartmentsPage />,
+      "/settings/trash": <TrashPage />,
+    };
+    const tab = settings[path] ? path : "/settings/users";
     page = (
       <>
-        <SettingsTabs path={path === "/settings/trash" ? path : "/settings/users"} />
-        {path === "/settings/trash" ? <TrashPage /> : <UsersPage me={me} onSelfChanged={loadMe} />}
+        <SettingsTabs path={tab} />
+        {settings[path] ?? <UsersPage me={me} onSelfChanged={loadMe} />}
       </>
     );
-  else if (path === "/cards/new" && isAdmin) page = <CardFormPage key="new" />;
-  else if (cardMatch && isAdmin)
+  } else if (path === "/cards/new") page = <CardFormPage key="new" />;
+  else if (cardMatch)
     page = cardMatch[2] ? (
       <CardFormPage key={`edit-${cardMatch[1]}`} cardId={Number(cardMatch[1])} />
     ) : (
       <CardDetailPage key={cardMatch[1]} cardId={Number(cardMatch[1])} />
     );
-  else page = <CardsPage me={me} />;
+  else page = <CardsPage />;
 
   return (
     <Shell me={me} config={config} path={path} onLogout={logout}>

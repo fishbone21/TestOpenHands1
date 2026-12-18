@@ -1,7 +1,5 @@
-"""설정 > 사용자 관리 API (관리자 전용)."""
+"""설정 > 관리자 계정 API (관리자 전용). v0.2부터 계정은 관리자 한 종류뿐이다."""
 from datetime import datetime
-from typing import Literal
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -11,7 +9,6 @@ from app.admin.models import (
     PURPOSE_INVITE,
     PURPOSE_RESET,
     ROLE_ADMIN,
-    ROLE_USER,
     STATUS_ACTIVE,
     STATUS_DISABLED,
     STATUS_INVITED,
@@ -29,14 +26,10 @@ from app.admin.service import (
 )
 from app.auth.schemas import Email
 from app.auth.sessions import require_admin, revoke_all_sessions
-from app.common.mailer import send_mail
 from app.common.timeutil import utcnow
 from app.db import get_db
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin"])
-
-ROLE_LABEL = {ROLE_ADMIN: "관리자", ROLE_USER: "사용자"}
-
 
 class UserOut(BaseModel):
     id: int
@@ -53,11 +46,6 @@ class UserOut(BaseModel):
 class InviteIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: Email
-    role: Literal["admin", "user"] = "user"
-
-
-class RoleIn(BaseModel):
-    role: Literal["admin", "user"]
 
 
 class MailResultOut(BaseModel):
@@ -99,20 +87,19 @@ def invite_user(body: InviteIn, db: Session = Depends(get_db), actor: User = Dep
     email = normalize_email(str(body.email))
     if db.scalar(select(User).where(User.email == email)) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 등록된 이메일입니다.")
-    user = User(email=email, name=body.name.strip(), role=body.role, status=STATUS_INVITED)
+    user = User(email=email, name=body.name.strip(), role=ROLE_ADMIN, status=STATUS_INVITED)
     db.add(user)
     db.flush()
     raw = issue_token(db, user, PURPOSE_INVITE)
     db.commit()
     db.refresh(user)
     sent = send_invite_mail(user, raw)
-    if user.is_admin:
-        notify_admins(
-            db,
-            "관리자 추가 알림",
-            f"{actor.name}({actor.email}) 님이 {user.name}({user.email}) 님을 관리자로 초대했습니다.\n"
-            "본인이 알지 못하는 변경이라면 즉시 확인하세요.",
-        )
+    notify_admins(
+        db,
+        "관리자 추가 알림",
+        f"{actor.name}({actor.email}) 님이 {user.name}({user.email}) 님을 관리자로 초대했습니다.\n"
+        "본인이 알지 못하는 변경이라면 즉시 확인하세요.",
+    )
     return MailResultOut(user=_out(user), mail_sent=sent, link=None if sent else invite_link(raw))
 
 
@@ -136,30 +123,6 @@ def send_reset(user_id: int, db: Session = Depends(get_db), _: User = Depends(re
     db.commit()
     sent = send_reset_mail(user, raw)
     return MailResultOut(user=_out(user), mail_sent=sent, link=None if sent else reset_link(raw))
-
-
-@router.patch("/{user_id}/role", response_model=UserOut)
-def change_role(user_id: int, body: RoleIn, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
-    user = _get(db, user_id)
-    if user.role == body.role:
-        return _out(user)
-    if user.is_admin and body.role == ROLE_USER:
-        ensure_not_last_admin(db, user)
-    before = ROLE_LABEL[user.role]
-    user.role = body.role
-    # 권한이 바뀌면 다시 로그인하게 한다(새 관리자는 OTP 등록부터)
-    revoke_all_sessions(db, user)
-    db.commit()
-    notify_admins(
-        db,
-        "관리자 권한 변경 알림",
-        f"{actor.name}({actor.email}) 님이 {user.name}({user.email}) 님의 역할을 "
-        f"{before}에서 {ROLE_LABEL[user.role]}(으)로 바꿨습니다.",
-    )
-    if body.role == ROLE_USER:
-        # 강등된 본인에게도 알린다(이미 관리자 목록에서 빠졌으므로 별도 발송)
-        send_mail(user.email, "관리자 권한 변경 알림", f"{actor.name} 님이 회원님의 역할을 사용자로 바꿨습니다.")
-    return _out(user)
 
 
 @router.post("/{user_id}/disable", response_model=UserOut)
@@ -188,13 +151,13 @@ def enable_user(user_id: int, db: Session = Depends(get_db), actor: User = Depen
     if user.status != STATUS_DISABLED:
         return _out(user)
     user.status = STATUS_ACTIVE if user.password_hash else STATUS_INVITED
+    user.role = ROLE_ADMIN
     db.commit()
-    if user.is_admin:
-        notify_admins(
-            db,
-            "관리자 추가 알림",
-            f"{actor.name}({actor.email}) 님이 관리자 {user.name}({user.email}) 님을 다시 활성화했습니다.",
-        )
+    notify_admins(
+        db,
+        "관리자 추가 알림",
+        f"{actor.name}({actor.email}) 님이 관리자 {user.name}({user.email}) 님을 다시 활성화했습니다.",
+    )
     return _out(user)
 
 

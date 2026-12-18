@@ -17,15 +17,15 @@ const ev = (id: number, title: string, extra = {}) => ({
 
 describe("Timeline", () => {
   it("한 줄 입력창에서 Enter를 누르면 바로 저장한다", async () => {
-    apiMock.mockImplementation((method: string) => Promise.resolve(method === "GET" ? [] : ev(9, "1차 면접")));
+    apiMock.mockImplementation((method: string) => Promise.resolve(method === "GET" ? [] : ev(9, "교육 이수")));
     render(<Timeline cardId={1} reloadKey={0} />);
     const title = screen.getByLabelText("이벤트 제목");
-    fireEvent.change(title, { target: { value: "1차 면접" } });
+    fireEvent.change(title, { target: { value: "교육 이수" } });
     fireEvent.keyDown(title, { key: "Enter" });
     await vi.waitFor(() => expect(apiMock.mock.calls.some(([m]) => m === "POST")).toBe(true));
     const post = apiMock.mock.calls.find(([m]) => m === "POST")!;
     expect(post[1]).toBe("/api/cards/1/events");
-    expect(post[2]).toMatchObject({ title: "1차 면접" });
+    expect(post[2]).toMatchObject({ title: "교육 이수" });
   });
 
   it("삭제된 이벤트를 복구할 수 있다", async () => {
@@ -42,10 +42,10 @@ describe("Timeline", () => {
 
   it("시스템 이벤트에는 수정·삭제 버튼이 없다", async () => {
     apiMock.mockImplementation((_m: string, url: string) =>
-      Promise.resolve(url.includes("deleted=true") ? [] : [ev(1, "상태 변경: 지원중 → 재직", { kind: "system" })]),
+      Promise.resolve(url.includes("deleted=true") ? [] : [ev(1, "상태 변경: 퇴사 → 재직", { kind: "system" })]),
     );
     render(<Timeline cardId={1} reloadKey={0} />);
-    await screen.findByText("상태 변경: 지원중 → 재직");
+    await screen.findByText("상태 변경: 퇴사 → 재직");
     expect(screen.queryByRole("button", { name: "수정" })).toBeNull();
   });
 });

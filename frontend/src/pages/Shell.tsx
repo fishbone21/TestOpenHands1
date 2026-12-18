@@ -4,15 +4,14 @@ import { IconCards, IconCreate, IconLogout, IconSettings, IconUser } from "../co
 import { navigate } from "../router";
 
 const MENU = [
-  { path: "/cards/new", label: "인사카드 생성", icon: <IconCreate />, adminOnly: true },
-  { path: "/cards", label: "인사카드 보기", icon: <IconCards />, adminOnly: false },
-  { path: "/settings/users", label: "설정", icon: <IconSettings />, adminOnly: true },
+  { path: "/cards/new", label: "직원 등록", icon: <IconCreate /> },
+  { path: "/cards", label: "인사카드 보기", icon: <IconCards /> },
+  { path: "/settings/users", label: "설정", icon: <IconSettings /> },
 ];
 
 export function Shell({ me, config, path, onLogout, children }: {
   me: Me; config: PublicConfig; path: string; onLogout: () => void; children: ReactNode;
 }) {
-  const isAdmin = me.role === "admin";
   const active = (p: string) =>
     p === "/cards" ? path === "/cards" || (path.startsWith("/cards/") && path !== "/cards/new") : path.startsWith(p);
   return (
@@ -23,7 +22,7 @@ export function Shell({ me, config, path, onLogout, children }: {
         </div>
         <div className="topbar-right">
           <a href="/account" onClick={(e) => { e.preventDefault(); navigate("/account"); }} className="iconlink">
-            <IconUser /> {me.name} ({isAdmin ? "관리자" : "사용자"})
+            <IconUser /> {me.name} (관리자)
           </a>
           <button className="link iconlink" onClick={onLogout}>
             <IconLogout /> 로그아웃
@@ -31,7 +30,7 @@ export function Shell({ me, config, path, onLogout, children }: {
         </div>
       </header>
       <nav className="sidenav" aria-label="주 메뉴">
-        {MENU.filter((m) => isAdmin || !m.adminOnly).map((m) => (
+        {MENU.map((m) => (
           <a key={m.path} href={m.path} className={active(m.path) ? "active" : ""}
             onClick={(e) => { e.preventDefault(); navigate(m.path); }}>
             {m.icon}
@@ -42,7 +41,6 @@ export function Shell({ me, config, path, onLogout, children }: {
       <main className="content">{children}</main>
       <footer className="footer">
         <span>{config.footer_notice}</span>
-        {isAdmin && <span>이번 달 토큰 사용량: 0</span>}
       </footer>
     </div>
   );

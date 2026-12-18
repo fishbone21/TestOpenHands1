@@ -7,7 +7,8 @@ COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 
 COPY . .
-RUN useradd --system --uid 1000 app && chown -R app /app
+# 업로드 파일은 /data/uploads(docker 볼륨)에 암호화해 저장한다. 웹 루트(nginx) 밖이다
+RUN useradd --system --uid 1000 app && chown -R app /app && mkdir -p /data/uploads && chown app /data/uploads && chmod 700 /data/uploads
 USER app
 
 EXPOSE 8000
