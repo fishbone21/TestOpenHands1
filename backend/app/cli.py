@@ -1,6 +1,10 @@
 """관리 명령.
 
     python -m app.cli create_admin --email a@b.com --name 홍길동
+    python -m app.cli backup                      # 지금 바로 암호화 백업
+    python -m app.cli restore_backup 파일 --out 폴더  # 백업 파일 복호화·풀기
+    python -m app.cli disposal_notice             # 파기 대상 알림 메일 바로 보내기
+    python -m app.cli scheduler                   # 예약 작업(매일 백업, 매월 1일 알림)
 
 비밀번호는 화면에서 두 번 입력받는다(자동화 시 환경 변수 ADMIN_PASSWORD 사용 가능).
 """
@@ -49,9 +53,34 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--email", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--force", action="store_true", help="관리자가 이미 있어도 생성")
+    sub.add_parser("backup", help="지금 바로 암호화 백업")
+    r = sub.add_parser("restore_backup", help="백업 파일을 복호화해 폴더에 푼다")
+    r.add_argument("file")
+    r.add_argument("--out", required=True)
+    sub.add_parser("disposal_notice", help="파기 대상 알림 메일 보내기")
+    sub.add_parser("scheduler", help="예약 작업 실행(계속 동작)")
     args = parser.parse_args(argv)
     if args.cmd == "create_admin":
         return create_admin(args.email, args.name, os.environ.get("ADMIN_PASSWORD"), args.force)
+    from app.ops import jobs
+
+    if args.cmd == "backup":
+        print(f"백업 완료: {jobs.run_backup()}")
+        return 0
+    if args.cmd == "restore_backup":
+        from pathlib import Path
+
+        jobs.restore_extract(Path(args.file), Path(args.out))
+        print(f"풀었습니다: {args.out}/db.dump, {args.out}/uploads/ (DB 복원 방법은 install.txt 참고)")
+        return 0
+    if args.cmd == "disposal_notice":
+        from app.ops.router import send_disposal_notice
+
+        with SessionLocal() as db:
+            print(f"파기 대상 {send_disposal_notice(db)}건")
+        return 0
+    if args.cmd == "scheduler":
+        jobs.run_forever()
     return 2
 
 

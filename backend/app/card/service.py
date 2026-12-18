@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.admin.models import User
 from app.card.models import EVENT_SYSTEM, ST_LEFT, STATUS_LABEL, Card, CardEvent
 from app.common import timeutil
-from app.config import get_settings
+from app.ops import sysconf
 
 MISTAKE_DELETE_DAYS = 7  # spec 2장: 등록 후 7일 이내, 기록 없는 카드는 잘못 만든 카드로 보고 삭제 허용
 
@@ -36,7 +36,7 @@ def disposal_due_on(card: Card) -> date | None:
     if card.status != ST_LEFT:
         return None
     left = last_left_on(card)
-    return add_years(left, get_settings().retention_years_after_leave) if left else None
+    return add_years(left, sysconf.current().retention_years_after_leave) if left else None
 
 
 def delete_blocked_reason(db: Session, card: Card) -> str | None:
@@ -50,8 +50,8 @@ def delete_blocked_reason(db: Session, card: Card) -> str | None:
         found = [name for fn in _record_checks if (name := fn(db, card))]
         if not found:
             return None
-        return f"{', '.join(found)} 기록이 있는 카드는 퇴사 후 {get_settings().retention_years_after_leave}년이 지나야 삭제할 수 있습니다."
-    years = get_settings().retention_years_after_leave
+        return f"{', '.join(found)} 기록이 있는 카드는 퇴사 후 {sysconf.current().retention_years_after_leave}년이 지나야 삭제할 수 있습니다."
+    years = sysconf.current().retention_years_after_leave
     if due:
         return f"근로 관련 서류 보존 의무로 {due.isoformat()}(퇴사 후 {years}년)부터 삭제할 수 있습니다."
     return f"근로 관련 서류 보존 의무로 퇴사 후 {years}년이 지나야 삭제할 수 있습니다."

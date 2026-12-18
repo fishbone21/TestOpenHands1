@@ -45,6 +45,15 @@ def _db():
 
 
 @pytest.fixture(autouse=True)
+def _sysconf_cache():
+    from app.ops import sysconf
+
+    sysconf.invalidate()
+    yield
+    sysconf.invalidate()
+
+
+@pytest.fixture(autouse=True)
 def outbox():
     mailer.outbox = []
     yield mailer.outbox
@@ -72,13 +81,13 @@ class Client(TestClient):
 
 @pytest.fixture
 def client():
-    return Client(create_app(), base_url="https://testserver")
+    return Client(create_app(), base_url="https://testserver", client=("192.168.1.50", 50000))
 
 
 @pytest.fixture
 def new_client():
     def make():
-        return Client(create_app(), base_url="https://testserver")
+        return Client(create_app(), base_url="https://testserver", client=("192.168.1.50", 50000))
 
     return make
 

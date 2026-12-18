@@ -12,6 +12,9 @@ import { DepartmentsPage } from "./pages/DepartmentsPage";
 import { GuidelinesPage } from "./pages/GuidelinesPage";
 import { SettingsTabs } from "./pages/SettingsTabs";
 import { Shell } from "./pages/Shell";
+import { AuditPage } from "./pages/AuditPage";
+import { DisposalPage } from "./pages/DisposalPage";
+import { MailSettingsPage, SecuritySettingsPage } from "./pages/SystemSettingsPages";
 import { TrashPage } from "./pages/TrashPage";
 import { UsersPage } from "./pages/UsersPage";
 import { navigate, usePath } from "./router";
@@ -23,6 +26,7 @@ function Inner() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = 확인 중
   const [notice, setNotice] = useState("");
+  const [fatal, setFatal] = useState("");
   const lastActivity = useRef(Date.now());
 
   const loadMe = useCallback(async () => {
@@ -41,7 +45,9 @@ function Inner() {
         return null;
       });
     });
-    api<PublicConfig>("GET", "/api/public/config").then(setConfig);
+    api<PublicConfig>("GET", "/api/public/config")
+      .then(setConfig)
+      .catch((e) => setFatal(e instanceof ApiError ? e.message : "서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요."));
     loadMe().catch(() => setMe(null));
   }, [loadMe]);
 
@@ -71,6 +77,7 @@ function Inner() {
     if (me && (path === "/login" || path === "/")) navigate("/cards", true);
   }, [me, isPublic, path]);
 
+  if (fatal) return <div className="loading" role="alert">{fatal}</div>;
   if (!config || me === undefined) return <div className="loading">불러오는 중…</div>;
 
   if (path.startsWith("/invite/")) return <SetPasswordPage config={config} mode="invite" token={path.slice(8)} />;
@@ -104,6 +111,10 @@ function Inner() {
       "/settings/departments": <DepartmentsPage />,
       "/settings/raise-guidelines": <GuidelinesPage />,
       "/settings/trash": <TrashPage />,
+      "/settings/audit": <AuditPage />,
+      "/settings/disposal": <DisposalPage />,
+      "/settings/mail": <MailSettingsPage />,
+      "/settings/security": <SecuritySettingsPage />,
     };
     const tab = settings[path] ? path : "/settings/users";
     page = (

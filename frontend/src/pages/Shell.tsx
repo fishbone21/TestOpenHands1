@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { Me, PublicConfig } from "../api";
+import { Watermark } from "../components/Watermark";
 import { IconCards, IconCreate, IconLogout, IconSettings, IconUser } from "../components/Icons";
 import { navigate } from "../router";
 
@@ -39,6 +40,7 @@ export function Shell({ me, config, path, onLogout, children }: {
         ))}
       </nav>
       <main className="content">{children}</main>
+      {path.startsWith("/cards/") && path !== "/cards/new" && <Watermark name={me.name} />}
       <footer className="footer">
         <span>{config.footer_notice}</span>
       </footer>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, CardList, CardStatus } from "../api";
 import { STATUS_LABEL, STATUS_ORDER, won } from "../cards/labels";
+import { RecentAccess } from "../cards/RecentAccess";
 import { useDepartments } from "../cards/useDepartments";
 import { navigate } from "../router";
 
@@ -133,6 +134,7 @@ export function CardsPage({ aside }: { aside?: React.ReactNode }) {
           <button className="secondary" disabled={page >= pages} onClick={() => setPage(page + 1)}>다음</button>
         </div>
       )}
+      <RecentAccess />
     </section>
   );
 }

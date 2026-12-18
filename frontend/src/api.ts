@@ -441,3 +441,71 @@ export interface YearSummary {
   year_end_counsel: string | null;
   special_counsel_count: number;
 }
+
+// ---------------- 운영 보안(E단계) ----------------
+
+export interface AuditRow {
+  id: number;
+  at: string;
+  user_id: number | null;
+  user_name: string | null;
+  user_email: string | null;
+  category: string;
+  action: string;
+  label: string;
+  card_id: number | null;
+  target: string | null;
+  ip: string | null;
+  flags: string | null;
+}
+
+export interface AuditPage {
+  items: AuditRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  categories: Record<string, string>;
+  retention_years: number;
+}
+
+export interface AccessRow {
+  id: number;
+  at: string;
+  user_name: string | null;
+  user_email: string | null;
+  ip: string | null;
+  action: string;
+  result: string;
+  failure: boolean;
+  new_ip: boolean;
+  disallowed: boolean;
+  highlight: boolean;
+}
+
+export interface SystemSettings {
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_password_set: boolean;
+  smtp_from: string;
+  smtp_starttls: boolean;
+  smtp_ssl: boolean;
+  login_warning: string;
+  footer_notice: string;
+  ip_allowlist_enabled: boolean;
+  ip_allowlist: string[];
+  retention_years_after_leave: number;
+  audit_retention_years: number;
+  current_ip: string | null;
+  current_ip_allowed: boolean;
+}
+
+export type SystemSettingsInput = Omit<SystemSettings, "smtp_password_set" | "current_ip" | "current_ip_allowed"> & {
+  smtp_password: string | null;
+};
+
+export interface Disposal {
+  retention_years: number;
+  targets: { card_id: number; name: string; employee_no: string | null; department: string; left_on: string | null; due_on: string; overdue_days: number }[];
+  logs: { id: number; card_id: number; reason: string; actor: string | null; disposed_at: string }[];
+}

@@ -21,10 +21,20 @@ class Settings(BaseSettings):
     max_upload_mb: int = 20
     max_onboarding_files: int = 15  # 카드당 입사 서류 최대 개수(spec 3장 기본값)
 
-    # 보관 정책(spec 2·8장)
+    # 보관 정책(spec 2·8장). 설정 화면에서 바꾸면 그 값이 우선한다(app.ops.sysconf)
     retention_years_after_leave: int = 3
+    audit_retention_years: int = 3
 
-    # 메일(SMTP). 4단계에서 설정 화면으로 옮겨질 예정
+    # 접속 허용 IP(spec 8장). 기본 켜짐. 쉼표로 구분한 IP 또는 대역(CIDR). 설정 화면에서 바꿀 수 있다
+    ip_allowlist_enabled: bool = True
+    allowed_ips: str = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128"
+
+    # 백업(spec 8장): 매일 새벽 DB와 업로드 파일을 암호화해 저장하고 7일치 보관
+    backup_dir: str = "/backups"
+    backup_keep_days: int = 7
+    backup_hour: int = 3  # 한국 시간 기준 실행 시각
+
+    # 메일(SMTP). 설정 화면에서 바꾸면 그 값이 우선한다(app.ops.sysconf)
     smtp_host: str = "localhost"
     smtp_port: int = 25
     smtp_user: str = ""

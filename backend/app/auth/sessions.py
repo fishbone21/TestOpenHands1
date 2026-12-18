@@ -10,6 +10,7 @@ from app.common.security import hash_token, new_token
 from app.common.timeutil import utcnow
 from app.config import get_settings
 from app.db import get_db
+from app.ops import audit
 
 SESSION_COOKIE = "insacard_session"
 CSRF_COOKIE = "insacard_csrf"
@@ -56,11 +57,18 @@ def _load_session(request: Request, db: Session) -> LoginSession | None:
     now = utcnow()
     idle = timedelta(minutes=get_settings().session_idle_minutes)
     if now - sess.last_seen_at > idle or sess.user.status != STATUS_ACTIVE:
+        user = sess.user
         db.delete(sess)
         db.commit()
+        if sess.mfa_passed:
+            audit.record_access(audit.AUTO_LOGOUT, user=user)
         return None
     sess.last_seen_at = now
     db.commit()
+    if sess.mfa_passed:
+        # 감사 로그에 남길 사용자(미들웨어가 응답 뒤에 읽는다)
+        request.state.audit_user = (sess.user.id, sess.user.name, sess.user.email)
+        audit.set_user(sess.user)
     return sess
 
 

@@ -36,6 +36,7 @@ from app.common.security import (
 from app.common.timeutil import utcnow
 from app.config import get_settings
 from app.db import get_db
+from app.ops import audit, sysconf
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -75,11 +76,12 @@ def health():
 @router.get("/public/config", response_model=sc.PublicConfigOut)
 def public_config():
     s = get_settings()
+    conf = sysconf.current()
     return sc.PublicConfigOut(
         app_name=s.app_name,
         app_version=s.app_version,
-        login_warning=s.login_warning,
-        footer_notice=s.footer_notice,
+        login_warning=conf.login_warning,
+        footer_notice=conf.footer_notice,
         session_idle_minutes=s.session_idle_minutes,
     )
 
@@ -95,15 +97,19 @@ def login(
     db: Session = Depends(get_db),
     existing: LoginSession | None = Depends(optional_session),
 ):
-    user = db.scalar(select(User).where(User.email == normalize_email(body.email)))
+    email = normalize_email(body.email)
+    user = db.scalar(select(User).where(User.email == email))
     if user is not None and _is_locked(user):
+        audit.record_access(audit.LOGIN_LOCKED, user=user)
         raise HTTPException(status.HTTP_423_LOCKED, _locked_message(user))
     password_ok = verify_password(user.password_hash if user else None, body.password)
     if user is None or user.status != STATUS_ACTIVE or not password_ok:
         if user is not None and user.status == STATUS_ACTIVE:
             _register_failure(db, user)
             if _is_locked(user):
+                audit.record_access(audit.LOGIN_LOCKED, user=user)
                 raise HTTPException(status.HTTP_423_LOCKED, _locked_message(user))
+        audit.record_access(audit.LOGIN_FAILURE, user=user, user_email=None if user else email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, BAD_LOGIN)
 
     if existing is not None:
@@ -116,6 +122,7 @@ def login(
         user.last_login_at = utcnow()
     db.commit()
     if not needs_mfa:
+        audit.record_access(audit.LOGIN_SUCCESS, user=user)
         return sc.LoginOut(next="done")
     return sc.LoginOut(next="totp" if user.totp_enabled else "totp_setup")
 
@@ -130,17 +137,21 @@ def login_totp(
     if not user.totp_enabled or not user.totp_secret_enc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "OTP 등록이 필요합니다.")
     if _is_locked(user):
+        audit.record_access(audit.LOGIN_LOCKED, user=user)
         raise HTTPException(status.HTTP_423_LOCKED, _locked_message(user))
     if not verify_totp(decrypt(user.totp_secret_enc), body.code):
         _register_failure(db, user)
         if _is_locked(user):
             response.delete_cookie("insacard_session", path="/")
+            audit.record_access(audit.LOGIN_LOCKED, user=user)
             raise HTTPException(status.HTTP_423_LOCKED, _locked_message(user))
+        audit.record_access(audit.LOGIN_FAILURE, user=user)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "OTP 코드가 올바르지 않습니다.")
     user.failed_login_count = 0
     user.last_login_at = utcnow()
     sess.mfa_passed = True
     db.commit()
+    audit.record_access(audit.LOGIN_SUCCESS, user=user)
     return sc.LoginOut(next="done")
 
 
@@ -173,13 +184,17 @@ def login_totp_setup_confirm(
     sess.pending_totp_secret_enc = None
     sess.mfa_passed = True
     db.commit()
+    audit.record_access(audit.LOGIN_SUCCESS, user=user)
     return sc.LoginOut(next="done")
 
 
 @router.post("/auth/logout", status_code=204)
 def logout(response: Response, db: Session = Depends(get_db), sess: LoginSession | None = Depends(optional_session)):
+    user = sess.user if (sess is not None and sess.mfa_passed) else None
     end_session(db, response, sess)
     db.commit()
+    if user is not None:
+        audit.record_access(audit.LOGOUT, user=user)
     response.status_code = 204
     return response
 

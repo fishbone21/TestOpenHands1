@@ -36,9 +36,39 @@ services:
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
       SMTP_SSL: ${SMTP_SSL:-false}
       UPLOAD_DIR: /data/uploads
+      ALLOWED_IPS: ${ALLOWED_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32}
+      IP_ALLOWLIST_ENABLED: ${IP_ALLOWLIST_ENABLED:-true}
     volumes:
       # 업로드 파일(암호화 저장). 웹 서버(web)에는 연결하지 않는다
       - uploads:/data/uploads
+
+  # 예약 작업: 매일 새벽 3시 암호화 백업(7일치)·감사 로그 정리, 매월 1일 파기 대상 알림 메일
+  scheduler:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    command: ["python", "-m", "app.cli", "scheduler"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://insacard:${DB_PASSWORD}@db:5432/insacard
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      PUBLIC_BASE_URL: https://${DOMAIN:-localhost}${HTTPS_PORT:+:${HTTPS_PORT}}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-insacard@localhost}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+      TZ: Asia/Seoul
+    volumes:
+      - uploads:/data/uploads:ro
+      # :z 는 SELinux(Rocky Linux 등)에서 컨테이너가 이 폴더에 쓸 수 있게 한다. 폴더 주인은 UID 1000이어야 한다(install.txt)
+      - ${BACKUP_PATH:-./backups}:/backups:z
 
   web:
     build: ./frontend

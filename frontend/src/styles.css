@@ -184,3 +184,14 @@ ol.events { list-style: none; padding: 0; margin: 10px 0; border-left: 2px solid
 .counsel-form textarea { width: 100%; }
 .amounts-toggle { align-items: baseline; gap: 10px; }
 .table th.num { text-align: right; }
+
+/* E단계: 워터마크, 최근 접속 기록, 설정 화면 */
+.watermark { position: fixed; inset: 0; pointer-events: none; z-index: 50; background-repeat: repeat; }
+@media print { .watermark { background-size: 360px 200px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.recent-access { margin-top: 20px; max-width: 760px; margin-left: auto; border: 1px solid var(--line); padding: 8px 10px; background: #fafafa; }
+.recent-access .row-item { justify-content: space-between; }
+.recent-access table { margin: 4px 0 0; }
+tr.strong td { font-weight: 700; }
+.settings-form textarea { width: 100%; max-width: 720px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 360px)); gap: 8px 16px; }
+.form-grid .form-actions { grid-column: 1 / -1; }

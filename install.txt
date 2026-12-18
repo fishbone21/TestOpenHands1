@@ -1,12 +1,14 @@
-인사카드 v0.1 설치 안내 (초안 — 1단계: 기반과 계정)
+인사카드 v0.2 설치 안내
 ================================================================
 
-대상: 새 Ubuntu 서버(24.04 LTS 기준). 아래 명령은 sudo 권한이 있는 계정에서 실행합니다.
-결과: https://<도메인 또는 서버 IP> 로 접속해 관리자 로그인까지 가능합니다.
+대상: 사내망의 Linux 서버(Ubuntu 24.04 LTS 또는 Rocky Linux 9). 아래 명령은 sudo 권한이 있는 계정에서 실행합니다.
+결과: https://<서버 IP 또는 사내 호스트명>(:포트) 로 사내망·VPN에서만 접속해 관리자 로그인까지 가능합니다.
+인사카드는 연봉·평가·상담 정보가 모이므로 인터넷에 직접 열지 않습니다(6번).
 
 
 1. Docker와 docker compose 설치
 ----------------------------------------------------------------
+  [Ubuntu]
   sudo apt-get update
   sudo apt-get install -y ca-certificates curl git openssl
   sudo install -m 0755 -d /etc/apt/keyrings
@@ -16,8 +18,15 @@
     | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
   sudo apt-get update
   sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  sudo usermod -aG docker $USER      # 적용하려면 로그아웃 후 다시 로그인
 
+  [Rocky Linux]
+  sudo dnf install -y dnf-plugins-core git openssl
+  sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+  sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  sudo systemctl enable --now docker
+
+  공통:
+  sudo usermod -aG docker $USER      # 적용하려면 로그아웃 후 다시 로그인
   확인: docker compose version
 
 
@@ -31,15 +40,17 @@
     DB 비밀번호:  openssl rand -hex 24
     암호화 키:    openssl rand -base64 32 | tr '+/' '-_'
 
-  .env 에서 반드시 채울 항목
-    DOMAIN          접속 주소(예: hr.example.com, 사내망이면 서버 IP 또는 사내 호스트명)
+  .env 에서 채울 항목
+    DOMAIN          접속 주소(사내망이면 서버 IP 또는 사내 호스트명)
+    HTTPS_PORT      HTTPS 포트(비우면 443). 예: 9000
     DB_PASSWORD     위에서 만든 DB 비밀번호
-    ENCRYPTION_KEY  위에서 만든 암호화 키. 한 번 정하면 바꾸지 말고 따로 안전하게 보관하세요.
-                    잃어버리면 2단계 인증 정보를 복호화할 수 없습니다.
-    SMTP_*          초대·비밀번호 재설정 메일을 보낼 메일 서버
-                    (예: 회사 메일, Gmail 앱 비밀번호, AWS SES 등. 포트 587이면 SMTP_STARTTLS=true)
+    ENCRYPTION_KEY  위에서 만든 암호화 키(7번 "암호화 키 보관" 꼭 읽기)
+    ALLOWED_IPS     접속 허용 IP·대역(사내망·VPN 대역). 예: 192.168.1.0/24,10.8.0.0/24
+    SMTP_*          메일 서버. 설치 후 [설정 > 이메일(SMTP)] 화면에서도 바꿀 수 있습니다.
 
   파일 권한:  chmod 600 .env
+  백업 폴더:  mkdir -p backups && chmod 700 backups
+              (폴더 주인이 UID 1000이어야 합니다. 확인: id -u  →  1000이 아니면 sudo chown 1000:1000 backups)
 
 
 3. 실행
@@ -47,8 +58,8 @@
   docker compose up -d --build
 
   처음 실행 시 이미지를 만드느라 몇 분 걸립니다. DB 테이블은 backend 시작 때 자동으로 만들어집니다.
-  상태 확인:  docker compose ps        (db, backend, web 이 Up 이면 정상)
-  로그 확인:  docker compose logs -f backend
+  상태 확인:  docker compose ps        (db, backend, scheduler, web 이 Up 이면 정상)
+  로그 확인:  docker compose logs -f backend scheduler
 
   실제 SMTP 없이 먼저 시험해 보려면 .env 의 SMTP_HOST 를 비워 두고 테스트 메일함을 함께 띄웁니다.
     docker compose --profile mailtest up -d --build
@@ -60,14 +71,13 @@
   docker compose exec backend python -m app.cli create_admin --email ceo@example.com --name 홍길동
 
   비밀번호를 두 번 입력합니다(10자 이상, 영문·숫자·특수문자 포함).
-  첫 로그인 때 OTP 앱(Google Authenticator 등) 등록 화면이 나오며, 관리자는 2단계 인증이 필수입니다.
-  나머지 관리자와 사용자는 로그인 후 [설정 > 사용자]에서 이메일로 초대합니다.
+  첫 로그인 때 OTP 앱(Google Authenticator 등) 등록 화면이 나오며, 2단계 인증은 필수입니다.
+  다른 관리자는 로그인 후 [설정 > 관리자 계정]에서 이메일로 초대합니다.
 
 
 5. HTTPS 인증서
 ----------------------------------------------------------------
-  HTTP(80)로 접속하면 자동으로 HTTPS(443)로 넘어갑니다. 방화벽에서 80, 443 포트를 엽니다.
-    sudo ufw allow 80,443/tcp
+  HTTP로 접속하면 자동으로 HTTPS로 넘어갑니다.
 
   A. 사내망 전용(도메인 없음) — 기본값
      아무것도 하지 않아도 web 컨테이너가 처음 시작할 때 자체 서명 인증서를 만듭니다.
@@ -75,44 +85,85 @@
      아래 파일을 사내 PC의 "신뢰할 수 있는 루트 인증 기관"에 등록하면 경고가 사라집니다.
        docker compose cp web:/etc/nginx/certs/selfsigned.crt ./insacard.crt
 
-  B. 도메인이 있을 때 — Let's Encrypt
-     (1) DNS에서 도메인이 이 서버 IP를 가리키는지 확인하고, 먼저 A 방식으로 실행해 둡니다.
-     (2) 인증서 발급(이메일은 만료 알림 수신용):
-         docker compose --profile letsencrypt run --rm certbot certonly --webroot -w /var/www/certbot \
-           -d <도메인> --email <관리자 이메일> --agree-tos --no-eff-email
-     (3) .env 에 아래 두 줄을 추가하고 web 을 다시 시작합니다.
-         SSL_CERT=/etc/letsencrypt/live/<도메인>/fullchain.pem
-         SSL_KEY=/etc/letsencrypt/live/<도메인>/privkey.pem
-         docker compose up -d web
-     (4) 자동 갱신(매일 새벽 3시): crontab -e 에 추가
-         0 3 * * * cd /home/<계정>/insacard && docker compose --profile letsencrypt run --rm certbot renew -q && docker compose exec web nginx -s reload
+  B. 사내 인증서가 있을 때
+     인증서·키 파일을 ./letsencrypt 아래에 두고 .env 에 SSL_CERT, SSL_KEY 경로를 적은 뒤
+     docker compose up -d web
+     (인터넷에 포트를 열어야 하는 Let's Encrypt 자동 발급은 사내망 전용 원칙과 맞지 않아 권장하지 않습니다.)
 
 
-6. 백업 위치 확인과 복원 방법
+6. 허용 IP와 서버 방화벽 — 사내망·VPN에서만 접속
 ----------------------------------------------------------------
-  ※ 매일 자동 백업은 4단계에서 구현됩니다. 그 전까지는 아래처럼 수동으로 백업하세요.
-  DB 데이터는 docker 볼륨(insacard_db_data)에 저장됩니다.  확인: docker volume ls
+  두 겹으로 막습니다. 앱(허용 IP 목록)과 서버 방화벽(firewalld/ufw)에 같은 대역만 넣으세요.
 
-  수동 백업:
-    mkdir -p ~/insacard-backup
-    docker compose exec -T db pg_dump -U insacard -Fc insacard > ~/insacard-backup/insacard-$(date +%F).dump
-    cp .env ~/insacard-backup/env-$(date +%F)       # 암호화 키 포함. 안전한 곳에 보관
+  (1) 앱의 허용 IP 목록(기본 켜짐)
+      .env 의 ALLOWED_IPS 가 처음 값이고, 로그인 후 [설정 > 경고문·허용 IP]에서 바꿉니다(화면 값이 우선).
+      지금 접속한 IP가 목록에 없으면 저장을 막아 스스로 잠기는 일을 방지합니다.
+      목록 밖에서 들어온 요청은 거부되고, 메인 화면 "최근 접속 기록"과 감사 로그에 굵게 표시됩니다.
+      확인: 다른 PC에서 접속한 뒤 메인 화면 최근 접속 기록의 IP가 그 PC의 실제 IP인지 봅니다.
+            (모두 172.x.x.x 같은 Docker 내부 주소로 보이면 허용 IP가 제대로 동작하지 않으니 알려 주세요.)
 
-  복원:
-    docker compose stop backend
-    docker compose exec -T db pg_restore -U insacard -d insacard --clean --if-exists < ~/insacard-backup/insacard-YYYY-MM-DD.dump
-    docker compose start backend
+  (2) 서버 방화벽 — Rocky Linux(firewalld) 예: HTTPS 포트 9000, 사내망 192.168.1.0/24, VPN 10.8.0.0/24
+      sudo firewall-cmd --permanent --new-zone=insacard
+      sudo firewall-cmd --permanent --zone=insacard --add-source=192.168.1.0/24
+      sudo firewall-cmd --permanent --zone=insacard --add-source=10.8.0.0/24
+      sudo firewall-cmd --permanent --zone=insacard --add-port=9000/tcp
+      sudo firewall-cmd --permanent --zone=public --remove-port=9000/tcp   # 열려 있었다면
+      sudo firewall-cmd --reload
+      확인: sudo firewall-cmd --zone=insacard --list-all
+      ※ Docker가 게시한 포트는 Docker 자체 규칙으로 열릴 수 있습니다. 반드시 (1)의 앱 허용 IP를 켜 두고,
+        외부 PC(사내망 밖)에서 접속이 거부되는지 직접 확인하세요.
+
+      Ubuntu(ufw) 예:
+      sudo ufw allow from 192.168.1.0/24 to any port 9000 proto tcp
+      sudo ufw allow from 10.8.0.0/24 to any port 9000 proto tcp
+
+  (3) 하지 말 것
+      - 공유기·회사 방화벽에서 이 서버 포트를 인터넷으로 포트포워딩하지 않습니다.
+      - 회사 밖에서는 반드시 회사 VPN에 먼저 접속한 뒤 사내 주소로 들어옵니다.
 
 
-7. 버전 업데이트 방법
+7. 백업 위치 확인과 복원 방법, 암호화 키 보관
 ----------------------------------------------------------------
-  (먼저 6번 방법으로 백업)
+  자동 백업: scheduler 컨테이너가 매일 새벽 3시(한국 시간)에 DB와 업로드 파일을 묶어 암호화해
+             ./backups 폴더(.env 의 BACKUP_PATH)에 insacard-YYYYMMDD-HHMMSS.backup.enc 로 저장하고 7일치를 남깁니다.
+             결과는 [설정 > 감사 로그]의 "시스템" 분류에 "백업 완료/실패"로 남습니다.
+  바로 백업:  docker compose exec scheduler python -m app.cli backup
+  백업 확인:  ls -l backups/
+  서버 디스크가 고장 나도 남도록 backups 폴더를 다른 디스크나 NAS로 주기적으로 복사하세요(파일은 이미 암호화됨).
+
+  암호화 키 보관:
+    .env 의 ENCRYPTION_KEY 는 연봉·상담 내용·업로드 파일·백업 파일을 여는 유일한 키입니다.
+    잃어버리면 백업이 있어도 복원할 수 없습니다. 서버와 다른 곳(사내 금고의 인쇄본, 비밀번호 관리자 등)에
+    .env 전체 사본과 함께 보관하고, 키를 아는 사람을 최소화하세요. 백업 파일과 같은 곳에 두지 마세요.
+
+  복원(새 서버 또는 같은 서버):
+    (1) 1~3번으로 설치하되 .env 는 보관해 둔 원래 파일(같은 ENCRYPTION_KEY)을 씁니다.
+    (2) 백업 파일 풀기:
+        mkdir -p restore && chmod 777 restore
+        docker compose run --rm -v "$PWD/restore:/restore:z" -v "$PWD/backups:/backups:ro,z" scheduler \
+          python -m app.cli restore_backup /backups/insacard-YYYYMMDD-HHMMSS.backup.enc --out /restore
+        → restore/db.dump, restore/uploads/
+    (3) DB 복원:
+        docker compose stop backend scheduler
+        docker compose exec -T db pg_restore -U insacard -d insacard --clean --if-exists --no-owner < restore/db.dump
+    (4) 업로드 파일 복원:
+        docker compose run --rm --no-deps -u 0 -v "$PWD/restore/uploads:/src:ro,z" backend \
+          sh -c 'cp -a /src/. /data/uploads/ && chown -R 1000 /data/uploads'
+    (5) docker compose up -d   그리고  rm -rf restore   (복원용 평문 파일 삭제)
+
+
+8. 버전 업데이트 방법
+----------------------------------------------------------------
+  (먼저 7번 "바로 백업")
   git pull
   docker compose up -d --build
   DB 구조 변경은 backend 가 시작할 때 자동 적용됩니다(alembic upgrade head).
+  ※ v0.1 → v0.2: 기존 인사카드(지원자 포함)는 모두 삭제되고 내부 직원 카드로 새로 시작합니다(spec 결정).
+     일반 사용자 계정은 비활성화되며, 관리자만 남습니다.
 
 
-부록. 자동 테스트 실행
+부록. 운영 명령과 자동 테스트
 ----------------------------------------------------------------
-  docker compose run --rm backend pytest       # 백엔드(테스트 전용 DB insacard_test 사용)
+  파기 대상 알림 메일 바로 보내기:  docker compose exec scheduler python -m app.cli disposal_notice
+  백엔드 테스트:  docker compose run --rm backend pytest       (테스트 전용 DB insacard_test 사용)
   프론트엔드 테스트는 이미지 빌드(docker compose build web) 때 자동으로 실행됩니다.
