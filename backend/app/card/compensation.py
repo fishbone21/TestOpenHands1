@@ -11,7 +11,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -112,7 +112,8 @@ def guideline_tables(db: Session) -> dict[int, dict[str, float]]:
 
 
 def guideline_for(tables: dict[int, dict[str, float]], year: int, grade: str | None) -> tuple[float | None, int | None]:
-    """(권장 인상률, 적용한 표의 연도). 그 연도 표가 없으면 이전 가장 최근 연도, 그것도 없으면 가장 최근 표."""
+    """(권장 인상률, 적용한 표의 연도). year는 인상이 적용되는 연도(연봉 변경 적용일의 연도).
+    그 연도 표가 없으면 이전 가장 최근 연도, 그것도 없으면 가장 최근 표. 등급은 연결한 평가의 확정 등급."""
     if not grade or not tables:
         return None, None
     earlier = [y for y in tables if y <= year]
@@ -229,7 +230,7 @@ def salary_out(r: SalaryChange, grades: dict[int, str], tables, names: dict[int,
     before, after = _won(r.before_enc), _won(r.after_enc)
     rate = raise_rate(before, after)
     grade = grades.get(r.eval_year) if r.eval_year else None
-    g_rate, g_year = guideline_for(tables, r.eval_year, grade) if r.eval_year else (None, None)
+    g_rate, g_year = guideline_for(tables, r.effective_on.year, grade) if r.eval_year else (None, None)
     g_amount = None
     if g_rate is not None and before:
         g_amount = int((Decimal(before) * (1 + Decimal(str(g_rate)) / 100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -595,18 +596,26 @@ def save_guideline(year: int, body: GuidelineIn, db: Session = Depends(get_db), 
 
 class GuideLookupOut(BaseModel):
     eval_year: int
+    apply_year: int
     grade: str | None
     rate: float | None
     table_year: int | None
 
 
 @router.get("/cards/{card_id}/raise-guide", response_model=GuideLookupOut)
-def raise_guide(card_id: int, eval_year: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    """연봉 입력 화면의 참고 표시: 연결한 평가 연도의 확정 등급과 그 권장 인상률."""
+def raise_guide(
+    card_id: int,
+    eval_year: int,
+    apply_year: int | None = Query(None, ge=1900, le=3000),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """연봉 입력 화면의 참고 표시: 연결한 평가의 확정 등급과, 인상 적용 연도 표의 권장 인상률."""
     card = card_router.get_card(db, card_id)
     grade = confirmed_grades(db, card.id).get(eval_year)
-    rate, table_year = guideline_for(guideline_tables(db), eval_year, grade)
-    return GuideLookupOut(eval_year=eval_year, grade=grade, rate=rate, table_year=table_year)
+    year = apply_year or eval_year + 1
+    rate, table_year = guideline_for(guideline_tables(db), year, grade)
+    return GuideLookupOut(eval_year=eval_year, apply_year=year, grade=grade, rate=rate, table_year=table_year)
 
 
 # ======================= 휴지통(설정) =======================

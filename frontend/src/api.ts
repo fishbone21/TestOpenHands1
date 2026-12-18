@@ -319,6 +319,7 @@ export interface Compensation {
 
 export interface RaiseGuide {
   eval_year: number;
+  apply_year: number;
   grade: Grade | null;
   rate: number | null;
   table_year: number | null;

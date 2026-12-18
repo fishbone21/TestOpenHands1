@@ -189,7 +189,7 @@ def yearly_summary(
         g_rate = None
         if linked:
             last = linked[-1]
-            g_rate, _ = comp.guideline_for(tables, last.eval_year, grades.get(last.eval_year))
+            g_rate, _ = comp.guideline_for(tables, last.effective_on.year, grades.get(last.eval_year))
         bonus_amounts = [comp._won(b.amount_enc) for b in bon if b.paid_on.year == y]
         ye = next((c for c in counsels if c.kind == COUNSEL_YEAR_END and c.year == y), None)
         out.append(

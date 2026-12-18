@@ -62,9 +62,13 @@ def test_decrease_negative_rate(depts):
 def test_guideline_comparison(depts):
     c = make_card(depts, hired_on="2023-01-02")
     _confirm(depts, c["id"], 2024, "A")
-    assert depts.put("/api/raise-guidelines/2024", json={"rates": {"A": 8, "B": 5, "C": 3, "D": 0}}).status_code == 200
-    guide = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2024}).json()
-    assert guide == {"eval_year": 2024, "grade": "A", "rate": 8.0, "table_year": 2024}
+    # 권장 인상률은 인상이 적용되는 연도의 표를 쓴다(2024 평가 → 2025 인상이면 2025년 표)
+    assert depts.put("/api/raise-guidelines/2024", json={"rates": {"A": 5}}).status_code == 200
+    assert depts.put("/api/raise-guidelines/2025", json={"rates": {"A": 8, "B": 5, "C": 3, "D": 0}}).status_code == 200
+    guide = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2024, "apply_year": 2025}).json()
+    assert guide == {"eval_year": 2024, "apply_year": 2025, "grade": "A", "rate": 8.0, "table_year": 2025}
+    # 적용 연도를 안 주면 평가 다음 해로 본다
+    assert depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2024}).json()["table_year"] == 2025
     out = _sal(depts, c["id"], effective_on="2025-01-01", change_type="regular", before=54_000_000, after=58_860_000, eval_year=2024).json()
     s = out["salary_changes"][0]
     assert s["raise_rate"] == 9.0 and s["eval_grade"] == "A"
@@ -79,12 +83,12 @@ def test_guideline_falls_back_to_latest_earlier_year(depts):
     _confirm(depts, c["id"], 2025, "B")
     depts.put("/api/raise-guidelines/2023", json={"rates": {"B": 4}})
     depts.put("/api/raise-guidelines/2024", json={"rates": {"B": 5}})
-    g = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2025}).json()
+    g = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2025, "apply_year": 2026}).json()
     assert (g["rate"], g["table_year"]) == (5.0, 2024)
     # 이전 연도 표가 없으면 가장 최근 표
     _confirm(depts, c["id"], 2023, "B")
     depts.put("/api/raise-guidelines/2023", json={"rates": {"B": None}})
-    g = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2023}).json()
+    g = depts.get(f"/api/cards/{c['id']}/raise-guide", params={"eval_year": 2023, "apply_year": 2023}).json()
     assert (g["rate"], g["table_year"]) == (5.0, 2024)
 
 

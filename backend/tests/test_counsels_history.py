@@ -148,7 +148,8 @@ def test_yearly_summary(depts):
     c = make_card(depts, hired_on="2023-03-02")
     cid = c["id"]
     depts.put(f"/api/cards/{cid}/evaluations/2024", json={"grade": "B", "comment": "x", "confirm": True})
-    depts.put("/api/raise-guidelines/2024", json={"rates": {"B": 5}})
+    depts.put("/api/raise-guidelines/2024", json={"rates": {"B": 9}})  # 평가 연도 표는 쓰지 않는다
+    depts.put("/api/raise-guidelines/2025", json={"rates": {"B": 5}})  # 인상 적용 연도 표
     depts.post(f"/api/cards/{cid}/salary-changes", json={"effective_on": "2023-03-02", "change_type": "initial", "after": 40_000_000})
     depts.post(f"/api/cards/{cid}/salary-changes", json={"effective_on": "2025-01-01", "change_type": "regular", "before": 40_000_000, "after": 42_400_000, "eval_year": 2024})
     depts.post(f"/api/cards/{cid}/bonuses", json={"paid_on": "2025-02-01", "kind": "performance", "amount": 1_000_000})

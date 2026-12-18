@@ -229,8 +229,10 @@ export function SalaryForm({ cardId, years, existing, history, onSave, onCancel 
 
   useEffect(() => {
     if (f.eval_year === null) return setGuide(null);
-    api<RaiseGuide>("GET", `/api/cards/${cardId}/raise-guide?eval_year=${f.eval_year}`).then(setGuide).catch(() => setGuide(null));
-  }, [cardId, f.eval_year]);
+    // 권장 인상률은 인상이 적용되는 연도(적용일의 연도)의 표를 쓴다
+    const apply = f.effective_on ? `&apply_year=${f.effective_on.slice(0, 4)}` : "";
+    api<RaiseGuide>("GET", `/api/cards/${cardId}/raise-guide?eval_year=${f.eval_year}${apply}`).then(setGuide).catch(() => setGuide(null));
+  }, [cardId, f.eval_year, f.effective_on]);
 
   const rate = initial ? null : raiseRate(f.before, f.after || null);
   const refAmount = guide?.rate !== null && guide?.rate !== undefined && f.before ? Math.round(f.before * (1 + guide.rate / 100)) : null;
@@ -267,7 +269,7 @@ export function SalaryForm({ cardId, years, existing, history, onSave, onCancel 
               ? `${guide.eval_year}년 평가가 아직 확정되지 않았습니다.`
               : guide.rate === null
                 ? `${guide.eval_year} 평가 ${guide.grade} · 권장 인상률 미설정`
-                : `${guide.eval_year} 평가 ${guide.grade} · 권장 인상률 ${pct(guide.rate)} (${guide.table_year}년 표)` +
+                : `${guide.eval_year} 평가 ${guide.grade} · 권장 인상률 ${pct(guide.rate)} (${guide.table_year}년 적용 표)` +
                   (refAmount ? ` · 참고 금액 ${won(refAmount)}` : "") +
                   (rate !== null ? ` · ${diffPp(Math.round((rate - guide.rate) * 100) / 100)}` : "")}
           </span>

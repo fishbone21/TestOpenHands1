@@ -25,7 +25,7 @@ describe("CompensationPanel", () => {
 
 describe("SalaryForm", () => {
   it("변경 전 연봉을 직전 기록에서 채우고 인상률과 권장 대비를 보여 준다", async () => {
-    apiMock.mockResolvedValue({ eval_year: 2025, grade: "A", rate: 8, table_year: 2025 });
+    apiMock.mockResolvedValue({ eval_year: 2025, apply_year: 2026, grade: "A", rate: 8, table_year: 2026 });
     const onSave = vi.fn();
     const history = [sal(1, "2024-01-01", 50000000), sal(2, "2025-01-01", 54000000)];
     render(<SalaryForm cardId={1} years={[2026, 2025]} existing={null} history={history} onSave={onSave} onCancel={() => undefined} />);
