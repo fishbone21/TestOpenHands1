@@ -224,3 +224,34 @@ export interface CardEvent {
 export interface TrashEvent extends CardEvent {
   card_name: string;
 }
+
+// ---------------- 연도별 평가(B단계) ----------------
+
+export type Grade = "A" | "B" | "C" | "D";
+
+export interface EvalFile extends CardFile {
+  kind: "eval_self" | "eval_leader";
+  superseded_at: string | null;
+  superseded_by: string | null;
+}
+
+export interface Evaluation {
+  year: number;
+  status: "in_progress" | "confirmed";
+  leader_name: string | null;
+  grade: Grade | null;
+  comment: string | null;
+  confirmed_on: string | null;
+  confirmed_by: string | null;
+  updated_by: string | null;
+  updated_at: string;
+  files: EvalFile[];
+  previous_files: EvalFile[];
+  revisions: { grade: Grade; comment: string; edited_by: string | null; edited_at: string }[];
+  compensation: { raise_rate: number | null; bonus_total: number | null; salary_change_count?: number } | null;
+}
+
+export interface Evaluations {
+  years: number[];
+  items: Evaluation[];
+}

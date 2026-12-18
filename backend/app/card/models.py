@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -40,6 +41,12 @@ EVENT_SYSTEM = "system"  # 상태 변경 등 자동 기록. 사용자가 수정�
 FILE_ONBOARDING = "onboarding"  # 입사 서류(이력서·면접평가 등)
 FILE_ATTACHMENT = "attachment"  # 근로계약서 등 그 밖의 카드 단위 파일
 FILE_CATEGORIES = (FILE_ONBOARDING, FILE_ATTACHMENT)
+FILE_EVAL_SELF = "eval_self"  # 자기평가 파일
+FILE_EVAL_LEADER = "eval_leader"  # 팀장평가 파일
+EVAL_FILE_KINDS = {FILE_EVAL_SELF: "자기평가", FILE_EVAL_LEADER: "팀장평가"}
+
+EVAL_IN_PROGRESS = "in_progress"  # 진행중
+EVAL_CONFIRMED = "confirmed"  # 확정
 DOC_TYPES = {
     "resume": "이력서",
     "cover_letter": "자기소개서",
@@ -201,12 +208,55 @@ class CardFile(Base):
     employment_id: Mapped[int | None] = mapped_column(
         ForeignKey("card_employments.id", ondelete="SET NULL"), nullable=True
     )
+    # 평가 파일이면 그 평가. 교체·삭제한 평가 파일은 superseded_at을 채워 "이전 버전"으로 남긴다
+    evaluation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("card_evaluations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     original_name: Mapped[str] = mapped_column(String(255))
     stored_name: Mapped[str] = mapped_column(String(64), unique=True)
     content_type: Mapped[str] = mapped_column(String(100))
     size: Mapped[int] = mapped_column(Integer)
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CardEvaluation(Base):
+    """연도별 평가(spec 4장). 한 직원·한 연도에 하나. 파일을 먼저 올리고 등급은 나중에 확정할 수 있다."""
+
+    __tablename__ = "card_evaluations"
+    __table_args__ = (UniqueConstraint("card_id", "year", name="uq_card_evaluations_card_year"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    year: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(15), default=EVAL_IN_PROGRESS)
+    leader_name: Mapped[str | None] = mapped_column(String(100), nullable=True)  # 팀장평가를 한 팀장
+    grade: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    comment_enc: Mapped[str | None] = mapped_column(Text, nullable=True)  # 최종 평가 코멘트(암호화)
+    confirmed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    revisions: Mapped[list["CardEvaluationRevision"]] = relationship(
+        cascade="all, delete-orphan", order_by="CardEvaluationRevision.id.desc()", passive_deletes=True
+    )
+
+
+class CardEvaluationRevision(Base):
+    """확정된 등급·코멘트를 고치기 전 값."""
+
+    __tablename__ = "card_evaluation_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    evaluation_id: Mapped[int] = mapped_column(ForeignKey("card_evaluations.id", ondelete="CASCADE"), index=True)
+    grade: Mapped[str] = mapped_column(String(1))
+    comment_enc: Mapped[str] = mapped_column(Text)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DisposalLog(Base):
