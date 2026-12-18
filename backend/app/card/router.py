@@ -19,6 +19,7 @@ from app.card.models import (
     EXIT_REASONS,
     FILE_ATTACHMENT,
     FILE_CATEGORIES,
+    FILE_COUNSEL,
     FILE_ONBOARDING,
     ST_EMPLOYED,
     ST_LEFT,
@@ -624,10 +625,10 @@ def download_file(file_id: int, inline: bool = False, db: Session = Depends(get_
 def delete_file(file_id: int, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
     """입사 서류·첨부파일 삭제. 평가 파일은 평가 화면에서 이전 버전으로 남긴다."""
     f = get_file(db, file_id)
-    if f.category not in FILE_CATEGORIES:
+    if f.category not in (*FILE_CATEGORIES, FILE_COUNSEL):
         raise _400("이 파일은 여기서 지울 수 없습니다.")
     card = get_card(db, f.card_id)
-    label = DOC_TYPES.get(f.doc_type or "", "첨부파일")
+    label = "상담 첨부파일" if f.category == FILE_COUNSEL else DOC_TYPES.get(f.doc_type or "", "첨부파일")
     add_system_event(db, card, actor, "파일 삭제", f"{label}: {f.original_name}", {"category": "other", "file": True})
     stored = f.stored_name
     db.delete(f)

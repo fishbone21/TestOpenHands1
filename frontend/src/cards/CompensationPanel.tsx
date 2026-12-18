@@ -12,13 +12,18 @@ export function evalYears(employments: { hired_on: string }[]): number[] {
 }
 
 /** 연봉·보너스. 민감 정보라 기본으로 접어 두고, 펼칠 때 불러온다(열람은 감사 로그에 남는다). */
-export function CompensationPanel({ cardId, years, reloadKey, onChanged }: {
+export function CompensationPanel({ cardId, years, reloadKey, onChanged, shown: shownProp, onShow }: {
   cardId: number;
   years: number[];
   reloadKey: number;
   onChanged?: () => void;
+  /** 카드 화면 전체에서 금액 표시를 함께 켜고 끌 때 사용 */
+  shown?: boolean;
+  onShow?: (v: boolean) => void;
 }) {
-  const [shown, setShown] = useState(false);
+  const [shownLocal, setShownLocal] = useState(false);
+  const shown = shownProp ?? shownLocal;
+  const setShown = (v: boolean) => (onShow ? onShow(v) : setShownLocal(v));
   const [data, setData] = useState<Compensation | null>(null);
   const [error, setError] = useState("");
   const [editSalary, setEditSalary] = useState<Salary | "new" | null>(null);

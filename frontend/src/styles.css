@@ -168,3 +168,19 @@ ol.events { list-style: none; padding: 0; margin: 10px 0; border-left: 2px solid
 .compensation h4 { margin: 14px 0 4px; font-size: 13px; }
 .narrow-table { width: auto; margin-top: 8px; }
 .rate-input { width: 80px; text-align: right; }
+
+/* D단계: 상담·통합 히스토리·연도별 요약 */
+.filters { flex-wrap: wrap; margin: 8px 0; }
+.cat-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; border: 1px solid var(--line); background: #fff; flex: none; }
+.cat-icon.cat-evaluation { border-color: #6a5acd; color: #6a5acd; }
+.cat-icon.cat-compensation { border-color: #2e7d32; color: #2e7d32; }
+.cat-icon.cat-counsel { border-color: #c77700; color: #c77700; }
+.cat-icon.cat-move { border-color: #1565c0; color: #1565c0; }
+.event-title { text-align: left; padding: 0; }
+.year-context { background: var(--bg-soft); padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.counsel-list li.counsel { border-bottom: 1px solid #eee; padding: 6px 0; }
+.counsel-head { text-align: left; padding: 0; }
+.counsel-body { padding: 6px 0 6px 12px; border-left: 2px solid var(--line); margin-top: 6px; }
+.counsel-form textarea { width: 100%; }
+.amounts-toggle { align-items: baseline; gap: 10px; }
+.table th.num { text-align: right; }

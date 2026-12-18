@@ -4,12 +4,14 @@ import { CompensationPanel, evalYears } from "../cards/CompensationPanel";
 import { EvaluationsPanel } from "../cards/EvaluationsPanel";
 import { FilesPanel } from "../cards/FilesPanel";
 import { EMPLOYMENT_TYPE_LABEL, EXIT_REASON_LABEL, fmtDateTime, STATUS_LABEL, todayStr, ymRange } from "../cards/labels";
+import { CounselsPanel } from "../cards/CounselsPanel";
+import { HistoryPanel } from "../cards/HistoryPanel";
 import { StatusPanel } from "../cards/StatusPanel";
-import { Timeline } from "../cards/Timeline";
+import { YearlySummary } from "../cards/YearlySummary";
 import { departmentOptions, useDepartments } from "../cards/useDepartments";
 import { navigate } from "../router";
 
-/** 카드 상세: 기본 정보, 재직 정보, 입사 서류·첨부, 히스토리, 삭제 */
+/** 카드 상세: 기본 정보, 히스토리, 연도별 요약, 평가·보상·상담, 입사 서류·첨부, 삭제 */
 export function CardDetailPage({ cardId }: { cardId: number }) {
   const [card, setCard] = useState<Card | null>(null);
   const departments = useDepartments();
@@ -17,6 +19,8 @@ export function CardDetailPage({ cardId }: { cardId: number }) {
   const [msg, setMsg] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [showDelete, setShowDelete] = useState(false);
+  // 연봉·보너스 금액 표시(기본 숨김). 켜면 보상·히스토리·요약표에 함께 보이고 열람 기록이 남는다.
+  const [amounts, setAmounts] = useState(false);
 
   const load = useCallback(() => api<Card>("GET", `/api/cards/${cardId}`).then(setCard), [cardId]);
   useEffect(() => {
@@ -112,20 +116,32 @@ export function CardDetailPage({ cardId }: { cardId: number }) {
         </Section>
       </div>
 
+      <div className="row-item amounts-toggle">
+        <h3>히스토리</h3>
+        <button className="secondary small" aria-pressed={amounts} onClick={() => setAmounts(!amounts)}>
+          {amounts ? "금액 숨기기" : "연봉·보너스 금액 보기"}
+        </button>
+        <span className="muted small">금액을 펼치면 열람 기록이 남습니다.</span>
+      </div>
+      <HistoryPanel cardId={card.id} reloadKey={reloadKey} amounts={amounts} onChanged={refresh} />
+
+      <h3>연도별 요약</h3>
+      <YearlySummary cardId={card.id} reloadKey={reloadKey} amounts={amounts} />
+
       <h3>연도별 평가</h3>
       <EvaluationsPanel cardId={card.id} reloadKey={reloadKey} onChanged={refresh} />
 
       <h3>연봉·보너스</h3>
-      <CompensationPanel cardId={card.id} years={evalYears(card.employments)} reloadKey={reloadKey} onChanged={refresh} />
+      <CompensationPanel cardId={card.id} years={evalYears(card.employments)} reloadKey={reloadKey} onChanged={refresh} shown={amounts} onShow={setAmounts} />
+
+      <h3>상담 기록</h3>
+      <CounselsPanel cardId={card.id} years={evalYears(card.employments)} reloadKey={reloadKey} onChanged={refresh} />
 
       <h3>입사 서류 <span className="muted small">(이력서·자기소개서·포트폴리오·면접평가)</span></h3>
       <FilesPanel cardId={card.id} category="onboarding" employments={card.employments} onChanged={refresh} />
 
       <h3>첨부파일 <span className="muted small">(근로계약서 등)</span></h3>
       <FilesPanel cardId={card.id} category="attachment" onChanged={refresh} />
-
-      <h3>히스토리</h3>
-      <Timeline cardId={card.id} reloadKey={reloadKey} />
 
       {showDelete && <DeleteDialog card={card} onClose={() => setShowDelete(false)} />}
     </section>

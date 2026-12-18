@@ -13,12 +13,14 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -214,6 +216,8 @@ class CardFile(Base):
     evaluation_id: Mapped[int | None] = mapped_column(
         ForeignKey("card_evaluations.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    # 상담 첨부파일이면 그 상담
+    counsel_id: Mapped[int | None] = mapped_column(ForeignKey("counsels.id", ondelete="CASCADE"), nullable=True, index=True)
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     superseded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     original_name: Mapped[str] = mapped_column(String(255))
@@ -376,6 +380,78 @@ class RaiseGuidelineRevision(Base):
     grade: Mapped[str] = mapped_column(String(1))
     old_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
     new_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+COUNSEL_YEAR_END = "year_end"  # 연말 상담
+COUNSEL_SPECIAL = "special"  # 특별 상담
+SPECIAL_TYPES = {
+    "grievance": "고충",
+    "performance": "성과",
+    "compensation": "보상",
+    "transfer": "이동",
+    "resignation": "퇴사 의사",
+    "discipline": "징계",
+    "personal": "개인 사정",
+    "other": "기타",
+}
+FILE_COUNSEL = "counsel"  # 상담 첨부파일
+
+
+class Counsel(Base):
+    """연말·특별 상담(spec 6장). 제목·내용·의견·후속 조치는 암호화해 저장한다. 삭제는 휴지통."""
+
+    __tablename__ = "counsels"
+    __table_args__ = (
+        # 연말 상담은 한 직원·한 연도에 하나(휴지통에 있는 것은 제외)
+        Index(
+            "uq_counsels_year_end",
+            "card_id",
+            "year",
+            unique=True,
+            postgresql_where=text("kind = 'year_end' AND deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    year: Mapped[int] = mapped_column(Integer)  # 연말 상담은 상담 연도, 특별 상담은 상담일의 연도
+    held_on: Mapped[date] = mapped_column(Date)
+    special_type: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    title_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    counselors: Mapped[str] = mapped_column(String(300))
+    content_enc: Mapped[str] = mapped_column(Text)
+    opinion_enc: Mapped[str | None] = mapped_column(Text, nullable=True)  # 직원 의견·요청 사항(연말)
+    follow_up_enc: Mapped[str | None] = mapped_column(Text, nullable=True)  # 합의·후속 조치
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deleted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    revisions: Mapped[list["CounselRevision"]] = relationship(
+        cascade="all, delete-orphan", order_by="CounselRevision.id.desc()", passive_deletes=True
+    )
+
+
+class CounselRevision(Base):
+    """상담 기록을 고치기 전 내용."""
+
+    __tablename__ = "counsel_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    counsel_id: Mapped[int] = mapped_column(ForeignKey("counsels.id", ondelete="CASCADE"), index=True)
+    held_on: Mapped[date] = mapped_column(Date)
+    year: Mapped[int] = mapped_column(Integer)
+    special_type: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    title_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    counselors: Mapped[str] = mapped_column(String(300))
+    content_enc: Mapped[str] = mapped_column(Text)
+    opinion_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    follow_up_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, TrashCompItem, TrashEvent } from "../api";
+import { api, ApiError, TrashCompItem, TrashCounselItem, TrashEvent } from "../api";
 import { fmtDateTime } from "../cards/labels";
 import { navigate } from "../router";
 
@@ -16,7 +16,7 @@ interface Row {
   restore: string; // 복구 API 경로
 }
 
-/** 휴지통 출처. 이후 단계에서 상담 기록 등이 추가된다 */
+/** 휴지통 출처: 히스토리 이벤트, 연봉·보너스, 상담 */
 export const TRASH_SOURCES: { path: string; toRows: (items: never[]) => Row[] }[] = [
   {
     path: "/api/trash/events",
@@ -34,6 +34,15 @@ export const TRASH_SOURCES: { path: string; toRows: (items: never[]) => Row[] }[
         key: `${it.kind}${it.id}`, kind: it.kind === "salary" ? "연봉" : "보너스", card_id: it.card_id, card_name: it.card_name,
         date: it.date, title: it.label, detail: "", deleted_by: it.deleted_by, deleted_at: it.deleted_at,
         restore: it.kind === "salary" ? `/api/salary-changes/${it.id}/restore` : `/api/bonuses/${it.id}/restore`,
+      })),
+  },
+  {
+    path: "/api/trash/counsels",
+    toRows: (items: TrashCounselItem[]) =>
+      items.map((it) => ({
+        key: `c${it.id}`, kind: "상담", card_id: it.card_id, card_name: it.card_name, date: it.held_on,
+        title: it.label, detail: "", deleted_by: it.deleted_by, deleted_at: it.deleted_at,
+        restore: `/api/counsels/${it.id}/restore`,
       })),
   },
 ];
@@ -66,7 +75,7 @@ export function TrashPage() {
   return (
     <section>
       <h2>설정 · 휴지통</h2>
-      <p className="muted small">삭제한 기록입니다. 복구하면 원래 카드로 돌아갑니다. 금액은 여기에서 보이지 않습니다.</p>
+      <p className="muted small">삭제한 기록입니다. 복구하면 원래 카드로 돌아갑니다. 금액과 상담 내용은 여기에서 보이지 않습니다.</p>
       {msg && <p className="notice" role="status">{msg}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <table className="table">

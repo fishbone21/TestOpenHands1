@@ -1,4 +1,4 @@
-import { BonusType, CardStatus, DocType, EmploymentType, SalaryType } from "../api";
+import { BonusType, CardStatus, DocType, EmploymentType, HistoryCategory, SalaryType, SpecialType } from "../api";
 
 export const STATUS_LABEL: Record<CardStatus, string> = {
   employed: "재직",
@@ -105,3 +105,33 @@ export function raiseRate(before: number | null, after: number | null): number |
   if (!before || after === null) return null;
   return Math.round(((after - before) / before) * 100 * 100) / 100;
 }
+
+export const SPECIAL_TYPE_LABEL: Record<SpecialType, string> = {
+  grievance: "고충",
+  performance: "성과",
+  compensation: "보상",
+  transfer: "이동",
+  resignation: "퇴사 의사",
+  discipline: "징계",
+  personal: "개인 사정",
+  other: "기타",
+};
+
+export const HISTORY_CATEGORY_LABEL: Record<HistoryCategory, string> = {
+  evaluation: "평가",
+  compensation: "보상",
+  counsel: "상담",
+  move: "인사 이동",
+  other: "기타",
+};
+
+/** 히스토리 종류 아이콘(글자 표시) */
+export const HISTORY_ICON: Record<HistoryCategory, string> = {
+  evaluation: "평",
+  compensation: "₩",
+  counsel: "상",
+  move: "인",
+  other: "•",
+};
+
+export const SENSITIVE_NOTICE = "상담 내용은 업무상 필요한 사실만 기록하고, 건강·가족 등 민감 정보는 최소한으로 적으십시오.";

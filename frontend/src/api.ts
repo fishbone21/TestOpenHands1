@@ -339,3 +339,105 @@ export interface TrashCompItem {
   deleted_at: string;
   deleted_by: string | null;
 }
+
+// ---------------- 상담·히스토리(D단계) ----------------
+
+export type CounselKind = "year_end" | "special";
+export type SpecialType = "grievance" | "performance" | "compensation" | "transfer" | "resignation" | "discipline" | "personal" | "other";
+
+export interface CounselInput {
+  kind: CounselKind;
+  held_on: string;
+  year: number | null;
+  special_type: SpecialType | null;
+  title: string | null;
+  counselors: string;
+  content: string;
+  opinion: string | null;
+  follow_up: string | null;
+}
+
+export interface CounselSummary {
+  id: number;
+  kind: CounselKind;
+  year: number;
+  held_on: string;
+  special_type: SpecialType | null;
+  title: string | null;
+  counselors: string;
+  file_count: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface YearContext {
+  year: number;
+  grade: Grade | null;
+  evaluation_status: "in_progress" | "confirmed" | null;
+  salary_changes: { effective_on: string; change_type: SalaryType; before: number | null; after: number; raise_rate: number | null }[];
+  bonuses: { paid_on: string; kind: BonusType; amount: number }[];
+  bonus_total: number | null;
+}
+
+export interface CounselDetail extends CounselSummary {
+  content: string;
+  opinion: string | null;
+  follow_up: string | null;
+  updated_by: string | null;
+  files: CardFile[];
+  revisions: (Omit<CounselInput, "kind"> & { edited_by: string | null; edited_at: string })[];
+  context: YearContext | null;
+  notice: string;
+}
+
+export interface CounselList {
+  notice: string;
+  year_end: CounselSummary[];
+  special: CounselSummary[];
+  deleted: CounselSummary[];
+}
+
+export interface TrashCounselItem {
+  id: number;
+  card_id: number;
+  card_name: string;
+  kind: CounselKind;
+  held_on: string;
+  label: string;
+  deleted_at: string;
+  deleted_by: string | null;
+}
+
+export type HistoryCategory = "evaluation" | "compensation" | "counsel" | "move" | "other";
+
+export interface HistoryItem {
+  key: string;
+  source: "event" | "salary" | "bonus" | "counsel";
+  source_id: number;
+  category: HistoryCategory;
+  date: string;
+  title: string;
+  detail: string | null;
+  system: boolean;
+  event: CardEvent | null;
+}
+
+export interface HistoryOut {
+  items: HistoryItem[];
+  years: number[];
+  categories: Record<HistoryCategory, string>;
+}
+
+export interface YearSummary {
+  year: number;
+  grade: Grade | null;
+  year_end_salary: number | null;
+  raise_rate: number | null;
+  guideline_rate: number | null;
+  diff_pp: number | null;
+  bonus_total: number | null;
+  year_end_counsel: string | null;
+  special_counsel_count: number;
+}
